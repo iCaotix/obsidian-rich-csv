@@ -68,10 +68,12 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Sort** by any column, ascending or descending, in memory only. Numbers sort as numbers,
   dates as dates, and empty cells always sink to the bottom in both directions — an empty
   cell is a missing value, not a small one.
-- **Filter** per column and **search** across all of them at once. Both are view state, both
-  are remembered per file, neither is written anywhere near your data.
-- **Edit cells** by clicking, or by typing on a selected one. Arrow keys move, `Enter`
-  commits and drops down, `Tab` commits and moves right, `Escape` reverts.
+- **Filter** per column and **search** across all of them at once. The filters are remembered
+  per file; the search is not, because a search is a question you are asking now rather than a
+  setting. Neither goes anywhere near your data.
+- **Edit cells** by double-clicking, or by typing on a selected one. Arrow keys move, `Enter`
+  commits and drops down, `Tab` commits and moves right, `Escape` reverts, `Delete` clears.
+  On a phone one tap opens the cell.
 - **Rows and columns.** Insert, duplicate, delete, rename a header, move a column left or
   right — from the right-click menu on a row number or a column header.
 - **Undo** inside the view, `Cmd`/`Ctrl+Z`, back to how the file was when you opened it.
@@ -82,8 +84,9 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Markdown tables both ways.** Turn the pipe table under your cursor into a `.csv` file,
   or copy a whole CSV back out as a pipe table.
 
-Everything above works on a phone, with larger touch targets and a cell editor that does not
-fight the on-screen keyboard.
+All of it works on a phone, with taller rows and one tap to edit. The one thing that does not
+is dragging a column edge to resize it: a 7-pixel grab handle with no hover to reveal it is
+worse than not having one, so on mobile columns take the width from the settings.
 
 ## What it deliberately does not do
 
@@ -102,10 +105,17 @@ Settings → Community plugins → Rich CSV.
 | Setting | Meaning |
 | --- | --- |
 | Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
-| Remember view state | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
-| Confirm destructive edits | Ask before deleting a row or a column. On by default |
-| Default column width | Pixels. Columns are resizable by dragging their edge, and the width is remembered per file |
-| Preserve quoting style | Match the file's own habit when writing a new field — if it quotes everything, so do we. On by default; off means quote only where the format requires it |
+| Remember sorting and filters | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
+| Confirm before deleting | Ask before a row or a column goes. On by default; undo works either way |
+| Default column width | Pixels, for columns you have not resized. Drag a column's right edge to change one, double-click that edge to reset it |
+| Follow the file's quoting style | When a file quotes every field, quote new values too. On by default; off means quoting only where the format requires it |
+
+Two commands, both in the palette:
+
+| Command | What it does |
+| --- | --- |
+| Convert Markdown table to a CSV file | Takes the pipe table under the cursor and writes a `.csv` beside the note. The note is left exactly as it was |
+| Toggle between the table and the plain text | The same thing as the toolbar button, for a keyboard shortcut |
 
 ## Docs
 
@@ -133,6 +143,18 @@ Node. Edge cases in tests, appearance in the dev vault.
 
 ## Status
 
-Pre-release. The view **writes to your vault** — that is what it is for — so the round-trip
-check above is not a nicety, it is the safety rail. Back up, or keep the vault in git, the
-same as you would with any editor.
+0.1.0 — working, not yet used in anger, not in the community catalogue.
+
+The view **writes to your vault** — that is what it is for — so the round-trip check above is
+not a nicety, it is the safety rail. Back up, or keep the vault in git, the same as you would
+with any editor.
+
+Known limits:
+
+- **One header row, always.** Row 0 is the header and does not take part in a sort. A file
+  with two header rows, or none, will look wrong in the first row.
+- **No copy and paste of a cell range.** The whole table copies as a Markdown table; a
+  rectangle of cells does not yet. It is first on the [roadmap](docs/roadmap.md).
+- **No totals.** Sum and mean of a filtered column are the most obvious missing thing.
+- **No ` ```csv ` code block.** Tabular data living inside a note is the other half of this
+  idea and is not in this release — see the [roadmap](docs/roadmap.md).

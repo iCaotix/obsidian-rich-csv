@@ -1,0 +1,129 @@
+# Decisions
+
+The choices that shaped the plugin, and what each one rules out. Newest first,
+so the file reads backwards: the top is where it stands today, the bottom is why
+there is a CSV plugin at all.
+
+An entry is here if reversing it would mean rewriting something rather than
+changing a setting. Options are not decisions — those are in the
+[README](../README.md). Things not decided yet are in [roadmap.md](roadmap.md).
+
+---
+
+## 2026-08-11 — Markdown tables convert one way, into a file
+
+The command takes the pipe table under the cursor and writes a `.csv` next to
+the note. It does **not** remove the table from the note, and it does not leave
+a link behind.
+
+Extracting data out of a note and deleting it from the note are two decisions,
+and a command that makes both on your behalf is one you have to check
+afterwards. Coming back the other way is a clipboard copy from the table's own
+toolbar, which lands wherever you paste it.
+
+Rejected: rendering a ` ```csv ` code block with the same table component. It is
+the obvious second mount and it is genuinely useful — see
+[roadmap.md](roadmap.md) §1 — but the file view is the thing with no good
+implementation in the catalogue, and a code block raises questions the file view
+does not have to answer (where does a sort live for a block that has no path?
+what happens when the note is edited around it?).
+
+## 2026-08-11 — Row numbers are places in the file
+
+The left-hand column shows a row's index in the document, not its position on
+screen. With a sort active those differ, and the row operations follow the file:
+"insert below" means below in the file, and the menu says so.
+
+This falls out of the sorting decision below and is the visible half of it. The
+alternative — numbering the display 1..n — would make the numbers agree with
+what you see and disagree with what "below" does, which is the worse trade.
+
+## 2026-08-11 — Editing is off when the file cannot be round-tripped
+
+On open, the plugin re-serialises what it parsed and compares it to what it read.
+A mismatch means the table has misunderstood the file, and the response is to
+show it, refuse to write it, and say why — with the source view one click away.
+
+This is the answer to the question the catalogue's five-year-old `0.0.1` raises
+and does not answer: *how would you know?* A parser bug that survives testing
+shows up here as a locked table rather than as a rewritten file. It is one string
+comparison per open.
+
+The cost is real: a legitimately odd file that the parser handles correctly but
+the writer emits differently is locked out of editing until the round trip is
+fixed. That is the right way round.
+
+## 2026-08-11 — Undo is snapshots of the text
+
+The view keeps up to 100 serialised copies of the file and `Cmd/Ctrl+Z` steps
+back through them. Inverse operations would be smaller and much easier to get
+subtly wrong: undoing a column delete has to restore the exact source text of
+every field it removed, quoting included. A snapshot *is* that text.
+
+CSV files are small next to the notes in the same vault. The stack is per open
+view, dies with the tab, and never goes back further than the state the tab
+opened — history before that belongs to whatever wrote the file, which in this
+vault is git.
+
+## 2026-08-11 — One table, delegated listeners, fixed row height
+
+The body renders only the rows on screen, between two spacer rows whose heights
+stand in for everything above and below. So the row pitch has to be a constant,
+it is defined in both `grid.ts` and `styles.css`, and cell contents are one pixel
+shorter than the pitch because the bottom border is part of it. Change one
+without the other and rows drift out of their positions as you scroll.
+
+Every handler is delegated to a container that outlives a render — the `thead`,
+the `tbody`, the toolbar — and the target is resolved from `data-row` and
+`data-col`. A handler registered per cell through the view's `Component` would
+leave the view holding a reference to every row the grid had ever discarded,
+which for a scrolling table is all of them.
+
+## 2026-08-11 — A field remembers the text it came from
+
+`a` and `"a"` decode to the same string. A parser that keeps only the decoded
+value has to guess which one to write back, and whichever it guesses it will
+rewrite most lines of some perfectly ordinary file. So a field carries both: its
+value, and the exact source text it was parsed from.
+
+Everything the README promises about diffs follows from this one representation
+choice. It also makes the line endings per row rather than per file, for the same
+reason — a file with a mixed history is a file somebody's tooling produced, and
+normalising it is a whole-file diff nobody asked for.
+
+## 2026-08-11 — Sorting and filtering never touch the file
+
+The central decision, and the one the plugin exists for.
+
+A sort produces an array of row indexes. There is no code path from a sort to the
+document, because the sort is never given one. The same goes for filters, the
+search, pinning and column widths: all of it is state about *looking* at the
+data, all of it lives in the plugin's `data.json` keyed by path, and none of it
+is written near the CSV.
+
+What this buys, in a vault that is in git: clicking a column header a hundred
+times produces no diff, and the file's own row order — usually insertion order,
+usually meaningful — is never lost. What it costs: a sorted view and the file
+disagree about what is where, which the row numbers and the row menu have to keep
+saying out loud.
+
+The alternative, sorting the rows on disk, is what a spreadsheet does. It is also
+why nobody keeps a spreadsheet in version control.
+
+## 2026-08-11 — A CSV file view, and not a Bases view
+
+Bases enumerates files, and only files. A view plugin receives `BasesEntry[]`
+from Bases; there is no data-source hook, and the request for one has been
+declined on principle. **A CSV-backed Bases view is not a thing that can be
+built**, so this is a `TextFileView` on `registerExtensions(['csv'])` instead —
+three abstract methods, with Obsidian owning the tab, the file watching and the
+write.
+
+Which means all the difficulty is in the CSV rather than in Obsidian, and all of
+that part is testable in plain Node with no vault in the room. That is why the
+parser, the serialiser, the type inference, the sort and the row and column
+operations went in before a single line of DOM.
+
+The gap this fills is narrow and real: the plugin everybody links to is a
+`0.0.1` from five years ago carrying a standing data-loss warning, and the
+maintained alternative does everything **except sort and filter**.

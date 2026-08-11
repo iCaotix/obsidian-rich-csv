@@ -1,0 +1,352 @@
+/*
+ * Rich CSV
+ *
+ * Everything is expressed in Obsidian's own variables, so the table follows
+ * whatever theme is installed rather than fighting it. The one hard number is
+ * the row height, which the virtualised body arithmetic in grid.ts depends on:
+ * change it in both places or rows land in the wrong row.
+ */
+
+.rich-csv-view {
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.rich-csv-mount,
+.rich-csv-source {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.rich-csv-mount.is-hidden,
+.rich-csv-source.is-hidden {
+	display: none;
+}
+
+.rich-csv {
+	--rich-csv-row-height: 30px;
+	/* Every cell has a 1px bottom border, and with border-collapse: separate that
+	   border adds to the row's height. The virtualised body assumes rows are
+	   exactly --rich-csv-row-height apart, so the contents get the rest. */
+	--rich-csv-cell-height: calc(var(--rich-csv-row-height) - 1px);
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1 1 auto;
+}
+
+/* ------------------------------------------------------------------ toolbar */
+
+.rich-csv-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+	flex: 0 0 auto;
+}
+
+.rich-csv-search {
+	flex: 1 1 auto;
+	min-width: 0;
+	max-width: 340px;
+}
+
+.rich-csv-action.is-active {
+	color: var(--text-accent);
+}
+
+/* ------------------------------------------------------------------- notice */
+
+.rich-csv-notice {
+	display: none;
+}
+
+.rich-csv-notice.is-visible {
+	display: block;
+	flex: 0 0 auto;
+	padding: var(--size-4-2) var(--size-4-3);
+	background-color: var(--background-modifier-error-hover);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* -------------------------------------------------------------------- table */
+
+.rich-csv-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	outline: none;
+}
+
+.rich-csv-scroll:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.rich-csv-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	table-layout: fixed;
+	font-size: var(--font-ui-small);
+}
+
+.rich-csv-table th,
+.rich-csv-table td {
+	padding: 0;
+	margin: 0;
+	border-right: 1px solid var(--background-modifier-border);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background-color: var(--background-primary);
+	overflow: hidden;
+}
+
+/* Pinned cells stop at a computed offset that grid.ts sets inline — except the
+   row-number column, which is always pinned at zero and says so in a class. */
+.rich-csv-table .is-pinned {
+	position: sticky;
+	z-index: 2;
+	box-shadow: 1px 0 0 0 var(--background-modifier-border);
+}
+
+.rich-csv-table .is-pinned-start {
+	left: 0;
+}
+
+/* --------------------------------------------------------------------- head */
+
+.rich-csv-table thead th {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	background-color: var(--background-secondary);
+	font-weight: var(--font-medium);
+	text-align: left;
+	user-select: none;
+}
+
+.rich-csv-table thead .is-pinned {
+	z-index: 4;
+}
+
+.rich-csv-filter-row th {
+	top: var(--rich-csv-row-height);
+}
+
+.rich-csv-header {
+	cursor: pointer;
+	position: relative;
+}
+
+.rich-csv-header:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.rich-csv-header-label {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: var(--rich-csv-cell-height);
+	padding: 0 var(--size-4-2);
+}
+
+.rich-csv-header-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rich-csv-header-name.is-unnamed {
+	color: var(--text-faint);
+	font-style: italic;
+}
+
+.rich-csv-sort {
+	display: flex;
+	align-items: center;
+	color: var(--text-accent);
+	flex: 0 0 auto;
+}
+
+.rich-csv-sort .svg-icon {
+	width: 14px;
+	height: 14px;
+}
+
+/* A wide, invisible grab area over a hairline, so the handle is findable. */
+.rich-csv-resize {
+	position: absolute;
+	top: 0;
+	right: -3px;
+	width: 7px;
+	height: 100%;
+	cursor: col-resize;
+	z-index: 5;
+	touch-action: none;
+}
+
+.rich-csv-resize:hover {
+	background-color: var(--interactive-accent);
+	opacity: 0.5;
+}
+
+.rich-csv-filter {
+	width: 100%;
+	height: calc(var(--rich-csv-cell-height) - 6px);
+	margin: 3px;
+	padding: 0 var(--size-2-2);
+	font-size: var(--font-ui-smaller);
+	border-radius: var(--radius-s);
+}
+
+.rich-csv-corner {
+	width: 56px;
+	height: var(--rich-csv-cell-height);
+}
+
+/* --------------------------------------------------------------------- body */
+
+.rich-csv-row:hover td {
+	background-color: var(--background-modifier-hover);
+}
+
+.rich-csv-row.is-selected td {
+	background-color: var(--text-selection);
+}
+
+.rich-csv-cell-content {
+	height: var(--rich-csv-cell-height);
+	line-height: var(--rich-csv-cell-height);
+	padding: 0 var(--size-4-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Numbers and dates read better right-aligned, and a column of them lines up. */
+.rich-csv-cell.is-number .rich-csv-cell-content,
+.rich-csv-cell.is-date .rich-csv-cell-content {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.rich-csv-cell.is-active {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.rich-csv-cell.is-editing {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.rich-csv-number {
+	height: var(--rich-csv-cell-height);
+	line-height: var(--rich-csv-cell-height);
+	color: var(--text-faint);
+	text-align: right;
+	padding: 0 var(--size-4-2);
+	font-variant-numeric: tabular-nums;
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+	user-select: none;
+}
+
+.rich-csv-editor {
+	width: 100%;
+	height: var(--rich-csv-cell-height);
+	padding: 0 calc(var(--size-4-2) - 1px);
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background-color: var(--background-primary);
+	font-size: var(--font-ui-small);
+}
+
+.rich-csv-editor:focus {
+	box-shadow: none;
+}
+
+.rich-csv-spacer td {
+	border: none;
+	background-color: transparent;
+	padding: 0;
+}
+
+.rich-csv-empty td {
+	padding: var(--size-4-6) var(--size-4-4);
+	color: var(--text-muted);
+	text-align: center;
+	border: none;
+}
+
+.rich-csv-empty-action {
+	margin-left: var(--size-4-3);
+}
+
+/* ------------------------------------------------------------------- status */
+
+.rich-csv-status {
+	flex: 0 0 auto;
+	padding: var(--size-2-2) var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------------- source */
+
+.rich-csv-source-area {
+	flex: 1 1 auto;
+	width: 100%;
+	min-height: 0;
+	resize: none;
+	border: none;
+	border-radius: 0;
+	padding: var(--size-4-3);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	white-space: pre;
+	overflow: auto;
+}
+
+.rich-csv-source-area:focus {
+	box-shadow: none;
+}
+
+/* ------------------------------------------------------------------- modals */
+
+.rich-csv-prompt-control input[type='text'] {
+	width: 100%;
+}
+
+.rich-csv-settings-note {
+	margin-top: var(--size-4-4);
+}
+
+/* ------------------------------------------------------------------- mobile */
+
+.is-mobile .rich-csv-toolbar {
+	flex-wrap: wrap;
+}
+
+.is-mobile .rich-csv-search {
+	max-width: none;
+}
+
+/* Touch has no hover to reveal a 7px handle with, and a stray drag on one is
+   worse than not having it: resize from the settings' default width instead. */
+.is-mobile .rich-csv-resize {
+	display: none;
+}
+
+.is-mobile .rich-csv-editor {
+	font-size: var(--font-ui-medium);
+}

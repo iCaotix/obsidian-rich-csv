@@ -1,0 +1,1081 @@
+import type { App, Component } from 'obsidian';
+import { Menu, Platform, setIcon, setTooltip } from 'obsidian';
+
+import type { CsvDocument } from '../csv/document.ts';
+import { cellValue, columnCount } from '../csv/document.ts';
+import {
+	deleteColumn,
+	deleteRows,
+	duplicateRow,
+	emptyRow,
+	insertColumn,
+	insertRow,
+	moveColumn,
+	renameColumn,
+	setCell,
+} from '../csv/model.ts';
+import { COLUMN_TYPES } from '../csv/types.ts';
+import type { ColumnType } from '../csv/types.ts';
+import { confirm, prompt } from '../modals.ts';
+import type { RichCsvSettings } from '../state.ts';
+import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
+import type { Column, TableModel, ViewState } from './viewModel.ts';
+import { buildModel, isFiltering, nextSort } from './viewModel.ts';
+
+/**
+ * The table.
+ *
+ * Three things shape everything here.
+ *
+ * Rows are a fixed height, which is what lets a file of any size render only
+ * the rows on screen — a hundred `<tr>` between two spacers, however many rows
+ * the file has.
+ *
+ * Every row is identified by its index in the *document*, never by where it
+ * sits on screen. A sort changes what is above what, and an operation meaning
+ * "the row below this one" would otherwise act somewhere else in the file.
+ *
+ * And every listener is delegated to a container that outlives the render. A
+ * virtualised grid throws its rows away constantly; registering a handler per
+ * cell would hand the view a growing pile of references to elements that are
+ * no longer in the document.
+ */
+
+/** Kept in step with `--rich-csv-row-height` in styles.css. */
+const ROW_HEIGHT = 30;
+const ROW_HEIGHT_TOUCH = 40;
+const ROW_NUMBER_WIDTH = 56;
+/** Rows rendered above and below the viewport, so a flick does not show a gap. */
+const OVERSCAN = 8;
+
+export interface GridHost {
+	readonly app: App;
+	/** The view, so DOM listeners are cleaned up when the tab closes. */
+	readonly component: Component;
+	readonly settings: RichCsvSettings;
+	/** True when the file could not be round-tripped and must not be written. */
+	readonly readOnly: boolean;
+	/** The document was mutated: save it, and record it for undo. */
+	onDocumentChange(): void;
+	/** Sort, filters, widths or pinning changed: persist them, write nothing. */
+	onViewStateChange(): void;
+}
+
+interface CellRef {
+	row: number;
+	column: number;
+}
+
+export class TableGrid {
+	private readonly root: HTMLElement;
+	private readonly host: GridHost;
+
+	private doc: CsvDocument | null = null;
+	private state: ViewState;
+	private model: TableModel = { columns: [], visible: [], total: 0 };
+
+	private searchEl!: HTMLInputElement;
+	private scrollEl!: HTMLElement;
+	private colgroupEl!: HTMLElement;
+	private headEl!: HTMLElement;
+	private bodyEl!: HTMLElement;
+	private statusEl!: HTMLElement;
+	private noticeEl!: HTMLElement;
+
+	private showFilters = false;
+	private active: CellRef | null = null;
+	private readonly selection = new Set<number>();
+	/** The row a shift-click extends a selection from. */
+	private anchor: number | null = null;
+	private editor: HTMLInputElement | null = null;
+	private editing: CellRef | null = null;
+	private windowStart = 0;
+	private windowEnd = 0;
+
+	constructor(root: HTMLElement, host: GridHost, state: ViewState) {
+		this.root = root;
+		this.host = host;
+		this.state = state;
+		this.buildChrome();
+	}
+
+	get rowHeight(): number {
+		return Platform.isMobile ? ROW_HEIGHT_TOUCH : ROW_HEIGHT;
+	}
+
+	setDocument(doc: CsvDocument | null, state: ViewState): void {
+		this.cancelEdit();
+		this.doc = doc;
+		this.state = state;
+		this.active = null;
+		this.selection.clear();
+		this.anchor = null;
+		this.searchEl.value = state.search;
+		this.render();
+	}
+
+	/** Rebuilds everything: the model, the columns, the visible window. */
+	render(): void {
+		this.model = this.doc ? buildModel(this.doc, this.state) : { columns: [], visible: [], total: 0 };
+		this.renderNotice();
+		this.renderColumns();
+		this.renderHead();
+		this.renderBody();
+		this.renderStatus();
+	}
+
+	/** Re-runs the filter and sort without touching the header, which may have focus in it. */
+	private renderRows(): void {
+		this.model = this.doc ? buildModel(this.doc, this.state) : this.model;
+		this.renderBody();
+		this.renderStatus();
+	}
+
+	focus(): void {
+		this.scrollEl.focus();
+	}
+
+	destroy(): void {
+		this.cancelEdit();
+		this.root.empty();
+	}
+
+	// ---------------------------------------------------------------- chrome
+
+	private buildChrome(): void {
+		const component = this.host.component;
+		this.root.addClass('rich-csv');
+		this.root.style.setProperty('--rich-csv-row-height', `${this.rowHeight}px`);
+
+		const toolbar = this.root.createDiv({ cls: 'rich-csv-toolbar' });
+		this.searchEl = toolbar.createEl('input', {
+			cls: 'rich-csv-search',
+			attr: { type: 'search', placeholder: 'Search all columns…', enterkeyhint: 'search' },
+		});
+		component.registerDomEvent(this.searchEl, 'input', () => {
+			this.state.search = this.searchEl.value;
+			// Not persisted — see state.ts. A search is a question, not a setting.
+			this.renderRows();
+		});
+
+		this.iconButton(toolbar, 'lucide-list-filter', 'Show a filter box under each header', () => {
+			this.showFilters = !this.showFilters;
+			this.render();
+		});
+		this.iconButton(toolbar, 'lucide-plus', 'Add a row at the end', () => {
+			this.addRowAtEnd();
+		});
+		this.iconButton(toolbar, 'lucide-columns-3', 'Add a column at the end', () => {
+			void this.addColumnAtEnd();
+		});
+
+		this.noticeEl = this.root.createDiv({ cls: 'rich-csv-notice' });
+
+		this.scrollEl = this.root.createDiv({ cls: 'rich-csv-scroll', attr: { tabindex: '0' } });
+		const table = this.scrollEl.createEl('table', { cls: 'rich-csv-table' });
+		this.colgroupEl = table.createEl('colgroup');
+		this.headEl = table.createEl('thead');
+		this.bodyEl = table.createEl('tbody');
+
+		this.statusEl = this.root.createDiv({ cls: 'rich-csv-status' });
+
+		component.registerDomEvent(this.scrollEl, 'scroll', () => this.renderBody());
+		component.registerDomEvent(this.scrollEl, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event));
+
+		this.delegateHead();
+		this.delegateBody();
+	}
+
+	private iconButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): void {
+		const button = parent.createEl('button', { cls: 'clickable-icon rich-csv-action' });
+		setIcon(button, icon);
+		setTooltip(button, label);
+		this.host.component.registerDomEvent(button, 'click', onClick);
+	}
+
+	private renderNotice(): void {
+		this.noticeEl.empty();
+		this.noticeEl.toggleClass('is-visible', false);
+		const doc = this.doc;
+		if (!doc) return;
+
+		const messages: string[] = [];
+		if (this.host.readOnly) {
+			messages.push(
+				'This file cannot be written back byte for byte, so editing is off. Switch to the source view to repair it.',
+			);
+		}
+		for (const warning of doc.warnings.slice(0, 3)) {
+			const where =
+				warning.field === null ? `Row ${warning.row + 1}` : `Row ${warning.row + 1}, field ${warning.field + 1}`;
+			messages.push(`${where}: ${warning.message}`);
+		}
+		if (messages.length === 0) return;
+
+		this.noticeEl.toggleClass('is-visible', true);
+		for (const message of messages) this.noticeEl.createDiv({ text: message });
+	}
+
+	// --------------------------------------------------------------- columns
+
+	private widthOf(column: Column): number {
+		return this.state.widths[column.key] ?? this.host.settings.defaultColumnWidth;
+	}
+
+	/** The distance from the left edge at which a pinned column comes to rest, or null when it scrolls. */
+	private pinnedOffset(index: number): number | null {
+		if (index >= this.state.pinned) return null;
+		let offset = this.host.settings.showRowNumbers ? ROW_NUMBER_WIDTH : 0;
+		for (let i = 0; i < index; i++) {
+			const column = this.model.columns[i];
+			if (column) offset += this.widthOf(column);
+		}
+		return offset;
+	}
+
+	private pin(cell: HTMLElement, index: number): void {
+		const offset = this.pinnedOffset(index);
+		if (offset === null) return;
+		cell.addClass('is-pinned');
+		cell.style.setProperty('left', `${offset}px`);
+	}
+
+	private renderColumns(): void {
+		this.colgroupEl.empty();
+		if (this.host.settings.showRowNumbers) {
+			const col = this.colgroupEl.createEl('col');
+			col.style.setProperty('width', `${ROW_NUMBER_WIDTH}px`);
+		}
+		for (const column of this.model.columns) {
+			const col = this.colgroupEl.createEl('col');
+			col.style.setProperty('width', `${this.widthOf(column)}px`);
+		}
+	}
+
+	// ------------------------------------------------------------------ head
+
+	private renderHead(): void {
+		this.headEl.empty();
+		const row = this.headEl.createEl('tr', { cls: 'rich-csv-head-row' });
+
+		if (this.host.settings.showRowNumbers) {
+			// The row-number column is always pinned and always at zero, so its
+			// offset is a class rather than a computed inline style.
+			const corner = row.createEl('th', { cls: 'rich-csv-corner is-pinned is-pinned-start' });
+			setTooltip(corner, 'Row numbers are places in the file, not on screen');
+		}
+
+		const sort = this.state.sort;
+		for (const column of this.model.columns) {
+			const cell = row.createEl('th', { cls: 'rich-csv-header' });
+			cell.dataset['col'] = String(column.index);
+			this.pin(cell, column.index);
+
+			const label = cell.createDiv({ cls: 'rich-csv-header-label' });
+			const name = label.createSpan({ cls: 'rich-csv-header-name', text: column.name || `Column ${column.index + 1}` });
+			if (!column.name) name.addClass('is-unnamed');
+
+			if (sort && sort.column === column.index) {
+				const arrow = label.createSpan({ cls: 'rich-csv-sort' });
+				setIcon(arrow, sort.descending ? 'lucide-arrow-down' : 'lucide-arrow-up');
+			}
+
+			setTooltip(cell, `${column.name || 'Unnamed column'} · ${column.type}${column.overridden ? ' (set by you)' : ''}`);
+			cell.createDiv({ cls: 'rich-csv-resize' });
+		}
+
+		if (this.showFilters) this.renderFilterRow();
+	}
+
+	private renderFilterRow(): void {
+		const row = this.headEl.createEl('tr', { cls: 'rich-csv-filter-row' });
+		if (this.host.settings.showRowNumbers) {
+			row.createEl('th', { cls: 'is-pinned is-pinned-start' });
+		}
+
+		for (const column of this.model.columns) {
+			const cell = row.createEl('th');
+			this.pin(cell, column.index);
+			const input = cell.createEl('input', {
+				cls: 'rich-csv-filter',
+				attr: { type: 'text', placeholder: 'Filter…' },
+			});
+			input.dataset['col'] = String(column.index);
+			input.value = this.state.filters[column.key] ?? '';
+		}
+	}
+
+	private delegateHead(): void {
+		const component = this.host.component;
+
+		component.registerDomEvent(this.headEl, 'click', (event: MouseEvent) => {
+			const target = asElement(event.target);
+			if (!target || target.closest('.rich-csv-resize') || target.closest('.rich-csv-filter')) return;
+			const column = this.columnFrom(target);
+			if (!column) return;
+			this.applySort(nextSort(this.state.sort, column.index));
+		});
+
+		component.registerDomEvent(this.headEl, 'contextmenu', (event: MouseEvent) => {
+			const column = this.columnFrom(asElement(event.target));
+			if (!column) return;
+			event.preventDefault();
+			this.columnMenu(event, column);
+		});
+
+		component.registerDomEvent(this.headEl, 'input', (event: Event) => {
+			const target = asElement(event.target);
+			if (!target || !target.classList.contains('rich-csv-filter')) return;
+			const column = this.columnFrom(target);
+			if (!column || !target.instanceOf(HTMLInputElement)) return;
+			if (target.value === '') delete this.state.filters[column.key];
+			else this.state.filters[column.key] = target.value;
+			this.host.onViewStateChange();
+			// Rows only: re-rendering the head would take focus out of the box
+			// currently being typed into.
+			this.renderRows();
+		});
+
+		component.registerDomEvent(this.headEl, 'pointerdown', (event: PointerEvent) => {
+			const target = asElement(event.target);
+			if (!target || !target.classList.contains('rich-csv-resize')) return;
+			const column = this.columnFrom(target);
+			if (!column) return;
+			this.startResize(event, target, column);
+		});
+
+		component.registerDomEvent(this.headEl, 'dblclick', (event: MouseEvent) => {
+			const target = asElement(event.target);
+			if (!target || !target.classList.contains('rich-csv-resize')) return;
+			const column = this.columnFrom(target);
+			if (!column) return;
+			delete this.state.widths[column.key];
+			this.host.onViewStateChange();
+			this.render();
+		});
+	}
+
+	private startResize(event: PointerEvent, handle: HTMLElement, column: Column): void {
+		event.preventDefault();
+		event.stopPropagation();
+
+		const startX = event.clientX;
+		const startWidth = this.widthOf(column);
+		handle.setPointerCapture(event.pointerId);
+
+		const move = (moved: PointerEvent) => {
+			this.state.widths[column.key] = Math.round(
+				clamp(startWidth + (moved.clientX - startX), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
+			);
+			this.renderColumns();
+			// Every pinned column to the right of this one comes to rest somewhere else now.
+			if (this.state.pinned > 0) this.render();
+		};
+		const up = () => {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', up);
+			handle.removeEventListener('pointercancel', up);
+			this.host.onViewStateChange();
+		};
+
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', up);
+		handle.addEventListener('pointercancel', up);
+	}
+
+	private columnFrom(target: HTMLElement | null): Column | null {
+		const holder = target?.closest<HTMLElement>('[data-col]');
+		if (!holder) return null;
+		const index = Number(holder.dataset['col']);
+		return this.model.columns.find((column) => column.index === index) ?? null;
+	}
+
+	// ------------------------------------------------------------------ body
+
+	private renderBody(): void {
+		// Scrolling can take the row being edited off screen. The edit is kept
+		// rather than dropped, which is what a spreadsheet does too.
+		this.commitEdit();
+		this.bodyEl.empty();
+
+		const total = this.model.visible.length;
+		if (total === 0) {
+			this.renderEmptyState();
+			return;
+		}
+
+		const height = this.rowHeight;
+		const viewport = Math.max(this.scrollEl.clientHeight, 400);
+		const headHeight = this.headEl.offsetHeight;
+
+		const first = Math.max(0, Math.floor(this.scrollEl.scrollTop / height) - OVERSCAN);
+		const last = Math.min(total, Math.ceil((this.scrollEl.scrollTop + viewport - headHeight) / height) + OVERSCAN);
+		this.windowStart = first;
+		this.windowEnd = last;
+
+		this.spacer(first * height);
+		for (let position = first; position < last; position++) {
+			const rowIndex = this.model.visible[position];
+			if (rowIndex !== undefined) this.renderRow(rowIndex);
+		}
+		this.spacer((total - last) * height);
+	}
+
+	private spacer(height: number): void {
+		if (height <= 0) return;
+		const row = this.bodyEl.createEl('tr', { cls: 'rich-csv-spacer' });
+		const cell = row.createEl('td', { attr: { colspan: String(this.columnSpan()) } });
+		cell.style.setProperty('height', `${height}px`);
+	}
+
+	private columnSpan(): number {
+		return Math.max(1, this.model.columns.length + (this.host.settings.showRowNumbers ? 1 : 0));
+	}
+
+	private renderEmptyState(): void {
+		const row = this.bodyEl.createEl('tr', { cls: 'rich-csv-empty' });
+		const cell = row.createEl('td', { attr: { colspan: String(this.columnSpan()) } });
+
+		if (!this.doc || this.doc.rows.length === 0) {
+			cell.createSpan({ text: 'This file is empty.' });
+			if (this.host.readOnly) return;
+			const button = cell.createEl('button', { text: 'Start a table', cls: 'rich-csv-empty-action' });
+			// Not registerDomEvent: this button is replaced on every render, and the
+			// view would keep a reference to each dead one until the tab closed.
+			button.addEventListener('click', () => void this.startTable());
+			return;
+		}
+
+		cell.createSpan({
+			text: isFiltering(this.state) ? 'No rows match.' : 'This file has a header row and nothing else.',
+		});
+	}
+
+	private renderRow(rowIndex: number): void {
+		const doc = this.doc;
+		if (!doc) return;
+
+		const row = this.bodyEl.createEl('tr', { cls: 'rich-csv-row' });
+		row.dataset['row'] = String(rowIndex);
+		if (this.selection.has(rowIndex)) row.addClass('is-selected');
+
+		if (this.host.settings.showRowNumbers) {
+			row.createEl('td', { cls: 'rich-csv-number is-pinned is-pinned-start', text: String(rowIndex) });
+		}
+
+		for (const column of this.model.columns) {
+			const cell = row.createEl('td', { cls: `rich-csv-cell is-${column.type}` });
+			cell.dataset['col'] = String(column.index);
+			this.pin(cell, column.index);
+			if (this.active && this.active.row === rowIndex && this.active.column === column.index) {
+				cell.addClass('is-active');
+			}
+			cell.createDiv({ cls: 'rich-csv-cell-content', text: cellValue(doc, rowIndex, column.index) });
+		}
+	}
+
+	private delegateBody(): void {
+		const component = this.host.component;
+
+		component.registerDomEvent(this.bodyEl, 'mousedown', (event: MouseEvent) => {
+			const target = asElement(event.target);
+			if (!target || target.closest('.rich-csv-editor')) return;
+			const number = target.closest('.rich-csv-number');
+			const ref = this.cellFrom(target);
+			if (number) {
+				const rowIndex = this.rowFrom(target);
+				if (rowIndex !== null) this.selectRow(rowIndex, event);
+				return;
+			}
+			if (ref) this.setActive(ref.row, ref.column);
+		});
+
+		component.registerDomEvent(this.bodyEl, 'dblclick', (event: MouseEvent) => {
+			const ref = this.cellFrom(asElement(event.target));
+			if (ref) this.beginEdit(ref.row, ref.column);
+		});
+
+		// One tap edits on a phone: there is no second click to wait for, and no
+		// keyboard to start typing on.
+		if (Platform.isMobile) {
+			component.registerDomEvent(this.bodyEl, 'click', (event: MouseEvent) => {
+				const ref = this.cellFrom(asElement(event.target));
+				if (ref) this.beginEdit(ref.row, ref.column);
+			});
+		}
+
+		component.registerDomEvent(this.bodyEl, 'contextmenu', (event: MouseEvent) => {
+			const target = asElement(event.target);
+			const rowIndex = this.rowFrom(target);
+			if (rowIndex === null) return;
+			event.preventDefault();
+			const ref = this.cellFrom(target);
+			if (ref) this.setActive(ref.row, ref.column);
+			if (!this.selection.has(rowIndex)) {
+				this.selection.clear();
+				this.selection.add(rowIndex);
+				this.anchor = rowIndex;
+				this.renderBody();
+			}
+			this.rowMenu(event, rowIndex);
+		});
+	}
+
+	private rowFrom(target: HTMLElement | null): number | null {
+		const row = target?.closest<HTMLElement>('[data-row]');
+		if (!row) return null;
+		const index = Number(row.dataset['row']);
+		return Number.isInteger(index) ? index : null;
+	}
+
+	private cellFrom(target: HTMLElement | null): CellRef | null {
+		const cell = target?.closest<HTMLElement>('td[data-col]');
+		const row = this.rowFrom(target);
+		if (!cell || row === null) return null;
+		const column = Number(cell.dataset['col']);
+		return Number.isInteger(column) ? { row, column } : null;
+	}
+
+	private cellEl(row: number, column: number): HTMLElement | null {
+		return this.bodyEl.querySelector<HTMLElement>(`tr[data-row="${row}"] td[data-col="${column}"]`);
+	}
+
+	private renderStatus(): void {
+		this.statusEl.empty();
+		const doc = this.doc;
+		if (!doc) return;
+
+		const shown = this.model.visible.length;
+		const parts = [
+			isFiltering(this.state) ? `${shown} of ${this.model.total} rows` : `${this.model.total} rows`,
+			`${columnCount(doc)} columns`,
+			describeDelimiter(doc.delimiter),
+		];
+
+		const sort = this.state.sort;
+		if (sort) {
+			const column = this.model.columns.find((candidate) => candidate.index === sort.column);
+			if (column) {
+				const name = column.name || `column ${column.index + 1}`;
+				parts.push(`sorted by ${name} ${sort.descending ? '↓' : '↑'} — view only, the file keeps its order`);
+			}
+		}
+
+		this.statusEl.setText(parts.join(' · '));
+	}
+
+	// ----------------------------------------------------------- interaction
+
+	private setActive(row: number, column: number): void {
+		this.commitEdit();
+		const previous = this.active;
+		if (previous) this.cellEl(previous.row, previous.column)?.removeClass('is-active');
+		this.active = { row, column };
+		this.cellEl(row, column)?.addClass('is-active');
+		this.scrollEl.focus();
+	}
+
+	private selectRow(rowIndex: number, event: MouseEvent): void {
+		const position = this.model.visible.indexOf(rowIndex);
+
+		if (event.shiftKey && this.anchor !== null) {
+			const from = this.model.visible.indexOf(this.anchor);
+			if (from >= 0 && position >= 0) {
+				this.selection.clear();
+				const [start, end] = from <= position ? [from, position] : [position, from];
+				for (let i = start; i <= end; i++) {
+					const row = this.model.visible[i];
+					if (row !== undefined) this.selection.add(row);
+				}
+			}
+		} else if (event.metaKey || event.ctrlKey) {
+			if (this.selection.has(rowIndex)) this.selection.delete(rowIndex);
+			else this.selection.add(rowIndex);
+			this.anchor = rowIndex;
+		} else {
+			this.selection.clear();
+			this.selection.add(rowIndex);
+			this.anchor = rowIndex;
+		}
+
+		this.renderBody();
+	}
+
+	private onKeyDown(event: KeyboardEvent): void {
+		if (this.editor) return;
+
+		if (event.key === 'Escape') {
+			if (this.selection.size === 0) return;
+			this.selection.clear();
+			this.renderBody();
+			return;
+		}
+
+		const active = this.active;
+		if (!active) return;
+
+		const position = this.model.visible.indexOf(active.row);
+		const lastColumn = this.model.columns.length - 1;
+
+		switch (event.key) {
+			case 'ArrowDown':
+				event.preventDefault();
+				this.moveActive(position + 1, active.column);
+				return;
+			case 'ArrowUp':
+				event.preventDefault();
+				this.moveActive(position - 1, active.column);
+				return;
+			case 'ArrowRight':
+				event.preventDefault();
+				this.moveActive(position, Math.min(lastColumn, active.column + 1));
+				return;
+			case 'ArrowLeft':
+				event.preventDefault();
+				this.moveActive(position, Math.max(0, active.column - 1));
+				return;
+			case 'PageDown':
+				event.preventDefault();
+				this.moveActive(position + this.pageSize(), active.column);
+				return;
+			case 'PageUp':
+				event.preventDefault();
+				this.moveActive(position - this.pageSize(), active.column);
+				return;
+			case 'Tab':
+				event.preventDefault();
+				this.moveActive(position, clamp(active.column + (event.shiftKey ? -1 : 1), 0, lastColumn));
+				return;
+			case 'Enter':
+			case 'F2':
+				event.preventDefault();
+				this.beginEdit(active.row, active.column);
+				return;
+			case 'Delete':
+			case 'Backspace':
+				event.preventDefault();
+				this.writeCell(active.row, active.column, '');
+				return;
+			default:
+				break;
+		}
+
+		// A printable key starts an edit containing that key, the way every
+		// spreadsheet since VisiCalc has behaved.
+		if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+			event.preventDefault();
+			this.beginEdit(active.row, active.column, event.key);
+		}
+	}
+
+	private pageSize(): number {
+		return Math.max(1, Math.floor(this.scrollEl.clientHeight / this.rowHeight) - 1);
+	}
+
+	private moveActive(position: number, column: number): void {
+		const bounded = clamp(position, 0, this.model.visible.length - 1);
+		const row = this.model.visible[bounded];
+		if (row === undefined) return;
+		this.scrollIntoView(bounded);
+		this.setActive(row, column);
+	}
+
+	private scrollIntoView(position: number): void {
+		const height = this.rowHeight;
+		const headHeight = this.headEl.offsetHeight;
+		const top = position * height;
+		const viewTop = this.scrollEl.scrollTop;
+		const viewBottom = viewTop + this.scrollEl.clientHeight - headHeight;
+
+		if (top < viewTop) this.scrollEl.scrollTop = top;
+		else if (top + height > viewBottom) {
+			this.scrollEl.scrollTop = top + height + headHeight - this.scrollEl.clientHeight;
+		} else if (position < this.windowStart || position >= this.windowEnd) {
+			this.renderBody();
+		}
+	}
+
+	// --------------------------------------------------------------- editing
+
+	private beginEdit(row: number, column: number, initial?: string): void {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc) return;
+
+		this.commitEdit();
+		this.setActive(row, column);
+
+		const cell = this.cellEl(row, column);
+		if (!cell) return;
+
+		cell.empty();
+		cell.addClass('is-editing');
+		const input = cell.createEl('input', { cls: 'rich-csv-editor', attr: { type: 'text' } });
+		input.value = initial ?? cellValue(doc, row, column);
+		this.editor = input;
+		this.editing = { row, column };
+
+		input.focus();
+		if (initial === undefined) input.select();
+		else input.setSelectionRange(input.value.length, input.value.length);
+
+		input.addEventListener('keydown', (event) => this.onEditorKey(event, row, column));
+		input.addEventListener('blur', () => this.commitEdit());
+	}
+
+	private onEditorKey(event: KeyboardEvent, row: number, column: number): void {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			this.cancelEdit();
+			this.renderBody();
+			this.setActive(row, column);
+			return;
+		}
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			this.commitEdit();
+			this.moveActive(this.model.visible.indexOf(row) + 1, column);
+			return;
+		}
+		if (event.key === 'Tab') {
+			event.preventDefault();
+			const next = clamp(column + (event.shiftKey ? -1 : 1), 0, this.model.columns.length - 1);
+			this.commitEdit();
+			this.moveActive(this.model.visible.indexOf(row), next);
+		}
+	}
+
+	/** Writes what is in the editor, if there is one, and takes it down. */
+	private commitEdit(): void {
+		const input = this.editor;
+		const target = this.editing;
+		this.editor = null;
+		this.editing = null;
+		if (!input || !target) return;
+
+		const value = input.value;
+		input.remove();
+		this.writeCell(target.row, target.column, value);
+	}
+
+	private cancelEdit(): void {
+		const input = this.editor;
+		this.editor = null;
+		this.editing = null;
+		input?.remove();
+	}
+
+	private writeCell(row: number, column: number, value: string): void {
+		if (this.host.readOnly || !this.doc) return;
+		const changed = setCell(this.doc, row, column, value);
+		if (changed) this.host.onDocumentChange();
+		// Re-rendering either way: even an unchanged cell has an editor in it that
+		// has to go back to being text. A changed one may also have moved, if the
+		// sort is on the column it is in.
+		this.renderRows();
+		if (this.active) this.cellEl(this.active.row, this.active.column)?.addClass('is-active');
+	}
+
+	// ----------------------------------------------------------------- menus
+
+	private columnMenu(event: MouseEvent, column: Column): void {
+		const menu = new Menu();
+		const sort = this.state.sort;
+
+		menu.addItem((item) =>
+			item
+				.setTitle('Sort ascending')
+				.setIcon('lucide-arrow-up')
+				.setChecked(sort?.column === column.index && !sort.descending)
+				.onClick(() => this.applySort({ column: column.index, descending: false })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle('Sort descending')
+				.setIcon('lucide-arrow-down')
+				.setChecked(sort?.column === column.index && sort.descending)
+				.onClick(() => this.applySort({ column: column.index, descending: true })),
+		);
+		if (sort) {
+			menu.addItem((item) => item.setTitle('Clear sort').setIcon('lucide-x').onClick(() => this.applySort(null)));
+		}
+
+		// Flat rather than a submenu: `setSubmenu` is newer than this plugin's
+		// minimum Obsidian version, and five items is not a menu worth nesting.
+		menu.addSeparator();
+		menu.addItem((item) => item.setTitle('Sort this column as').setIcon('lucide-shapes').setDisabled(true));
+		for (const type of COLUMN_TYPES) {
+			menu.addItem((item) =>
+				item
+					.setTitle(type === 'auto' ? `Whatever it looks like (${column.type})` : capitalise(type))
+					.setChecked(type === 'auto' ? !column.overridden : column.overridden && column.type === type)
+					.onClick(() => this.setColumnType(column, type)),
+			);
+		}
+
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle(this.state.pinned > column.index ? 'Unpin from here' : 'Pin up to this column')
+				.setIcon('lucide-pin')
+				.onClick(() => {
+					this.state.pinned = this.state.pinned > column.index ? column.index : column.index + 1;
+					this.host.onViewStateChange();
+					this.render();
+				}),
+		);
+
+		if (!this.host.readOnly) {
+			menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle('Rename column…')
+					.setIcon('lucide-pencil')
+					.onClick(() => void this.renameColumn(column)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Insert column left…')
+					.setIcon('lucide-arrow-left-to-line')
+					.onClick(() => void this.insertColumnAt(column.index)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Insert column right…')
+					.setIcon('lucide-arrow-right-to-line')
+					.onClick(() => void this.insertColumnAt(column.index + 1)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Move left')
+					.setIcon('lucide-chevron-left')
+					.setDisabled(column.index === 0)
+					.onClick(() => this.moveColumnTo(column.index, column.index - 1)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Move right')
+					.setIcon('lucide-chevron-right')
+					.setDisabled(column.index === this.model.columns.length - 1)
+					.onClick(() => this.moveColumnTo(column.index, column.index + 1)),
+			);
+			menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle('Delete column')
+					.setIcon('lucide-trash-2')
+					.setWarning(true)
+					.onClick(() => void this.deleteColumn(column)),
+			);
+		}
+
+		menu.showAtMouseEvent(event);
+	}
+
+	private rowMenu(event: MouseEvent, rowIndex: number): void {
+		if (this.host.readOnly) return;
+
+		const menu = new Menu();
+		const rows = this.selection.size > 1 && this.selection.has(rowIndex) ? [...this.selection] : [rowIndex];
+
+		if (this.state.sort || isFiltering(this.state)) {
+			// "Above" and "below" mean above and below *in the file*, which with a
+			// sort or a filter on is not what the screen is showing.
+			menu.addItem((item) => item.setTitle('Above and below mean in the file').setDisabled(true));
+		}
+
+		menu.addItem((item) =>
+			item
+				.setTitle('Insert row above')
+				.setIcon('lucide-arrow-up-to-line')
+				.onClick(() => this.insertRowAt(rowIndex)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle('Insert row below')
+				.setIcon('lucide-arrow-down-to-line')
+				.onClick(() => this.insertRowAt(rowIndex + 1)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle('Duplicate row')
+				.setIcon('lucide-copy')
+				.onClick(() => {
+					if (!this.doc || duplicateRow(this.doc, rowIndex) === null) return;
+					this.host.onDocumentChange();
+					this.render();
+				}),
+		);
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle(rows.length > 1 ? `Delete ${rows.length} rows` : 'Delete row')
+				.setIcon('lucide-trash-2')
+				.setWarning(true)
+				.onClick(() => void this.deleteRows(rows)),
+		);
+
+		menu.showAtMouseEvent(event);
+	}
+
+	// ------------------------------------------------------------ operations
+
+	private applySort(sort: ViewState['sort']): void {
+		this.state.sort = sort;
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	private setColumnType(column: Column, type: ColumnType): void {
+		if (type === 'auto') delete this.state.types[column.key];
+		else this.state.types[column.key] = type;
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	private insertRowAt(index: number): void {
+		if (this.host.readOnly || !this.doc) return;
+		const at = insertRow(this.doc, index);
+		this.host.onDocumentChange();
+		this.render();
+		this.beginEdit(at, 0);
+	}
+
+	private addRowAtEnd(): void {
+		if (!this.doc) return;
+		this.insertRowAt(this.doc.rows.length);
+	}
+
+	private async insertColumnAt(index: number): Promise<void> {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc) return;
+		const name = await prompt(this.host.app, { title: 'New column', label: 'Header', cta: 'Insert' });
+		if (name === null) return;
+		insertColumn(doc, index, name);
+		this.host.onDocumentChange();
+		this.render();
+	}
+
+	private async addColumnAtEnd(): Promise<void> {
+		if (!this.doc) return;
+		await this.insertColumnAt(columnCount(this.doc));
+	}
+
+	private moveColumnTo(from: number, to: number): void {
+		if (this.host.readOnly || !this.doc || !moveColumn(this.doc, from, to)) return;
+		this.host.onDocumentChange();
+		this.render();
+	}
+
+	private async renameColumn(column: Column): Promise<void> {
+		const doc = this.doc;
+		if (!doc) return;
+		const name = await prompt(this.host.app, {
+			title: 'Rename column',
+			label: 'Header',
+			value: column.name,
+			cta: 'Rename',
+		});
+		if (name === null || !renameColumn(doc, column.index, name)) return;
+		this.host.onDocumentChange();
+		this.render();
+	}
+
+	private async deleteColumn(column: Column): Promise<void> {
+		const doc = this.doc;
+		if (!doc) return;
+
+		if (this.host.settings.confirmDestructive) {
+			const label = column.name || `Column ${column.index + 1}`;
+			const ok = await confirm(this.host.app, {
+				title: 'Delete column',
+				message: `“${label}” and its value in every one of the ${doc.rows.length} rows will be removed. Cmd/Ctrl+Z undoes it.`,
+				cta: 'Delete',
+				destructive: true,
+			});
+			if (!ok) return;
+		}
+
+		if (!deleteColumn(doc, column.index)) return;
+		if (this.state.pinned > column.index) this.state.pinned--;
+		if (this.state.sort?.column === column.index) this.state.sort = null;
+		this.active = null;
+		this.host.onDocumentChange();
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	private async deleteRows(rows: number[]): Promise<void> {
+		const doc = this.doc;
+		if (!doc) return;
+
+		if (this.host.settings.confirmDestructive) {
+			const ok = await confirm(this.host.app, {
+				title: rows.length > 1 ? `Delete ${rows.length} rows` : 'Delete row',
+				message:
+					rows.length > 1
+						? `${rows.length} rows will be removed. Cmd/Ctrl+Z undoes it.`
+						: 'The row will be removed. Cmd/Ctrl+Z undoes it.',
+				cta: 'Delete',
+				destructive: true,
+			});
+			if (!ok) return;
+		}
+
+		if (!deleteRows(doc, rows)) return;
+		this.selection.clear();
+		this.active = null;
+		this.anchor = null;
+		this.host.onDocumentChange();
+		this.render();
+	}
+
+	/** What an empty file gets instead of a table with nothing in it. */
+	private async startTable(): Promise<void> {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc) return;
+
+		const header = await prompt(this.host.app, {
+			title: 'Start a table',
+			label: 'Column names, separated by commas',
+			value: 'name, value',
+			cta: 'Create',
+		});
+		if (header === null) return;
+
+		const names = header.split(',').map((name) => name.trim());
+		insertRow(doc, 0, emptyRow(doc, names.length));
+		names.forEach((name, index) => setCell(doc, 0, index, name));
+		insertRow(doc, 1, emptyRow(doc, names.length));
+
+		this.host.onDocumentChange();
+		this.render();
+	}
+}
+
+function asElement(target: EventTarget | null): HTMLElement | null {
+	return target instanceof HTMLElement ? target : null;
+}
+
+function clamp(value: number, min: number, max: number): number {
+	return Math.max(min, Math.min(max, value));
+}
+
+function capitalise(value: string): string {
+	return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function describeDelimiter(delimiter: string): string {
+	switch (delimiter) {
+		case ',':
+			return 'comma separated';
+		case ';':
+			return 'semicolon separated';
+		case '\t':
+			return 'tab separated';
+		case '|':
+			return 'pipe separated';
+		default:
+			return `separated by “${delimiter}”`;
+	}
+}

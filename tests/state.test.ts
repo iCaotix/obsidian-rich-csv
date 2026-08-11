@@ -99,7 +99,9 @@ describe('housekeeping', () => {
 	});
 
 	test('renamePath follows a moved file', () => {
-		const stored = { 'old.csv': toStored({ ...emptyViewState(), pinned: 2 }) };
+		const stored: Record<string, StoredViewState> = {
+			'old.csv': toStored({ ...emptyViewState(), pinned: 2 }),
+		};
 		assert.equal(renamePath(stored, 'old.csv', 'new.csv'), true);
 		assert.equal(stored['new.csv']?.pinned, 2);
 		assert.equal('old.csv' in stored, false);

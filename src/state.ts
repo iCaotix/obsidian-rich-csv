@@ -123,7 +123,14 @@ export function toStored(state: ViewState): StoredViewState {
 export function fromStored(stored: StoredViewState | undefined): ViewState {
 	const state = emptyViewState();
 	if (!stored) return state;
-	return { ...state, ...toStored(stored), search: '' };
+	return {
+		search: '',
+		sort: stored.sort,
+		filters: { ...stored.filters },
+		pinned: stored.pinned,
+		types: { ...stored.types },
+		widths: { ...stored.widths },
+	};
 }
 
 /** True when a state says nothing — worth not storing at all. */

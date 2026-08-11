@@ -47,6 +47,26 @@ describe('setCell', () => {
 		assert.equal(setCell(doc, 5, 0, 'x'), false);
 		assert.equal(doc.rows.length, 1);
 	});
+
+	// Shift+Enter in the grid puts a newline in a cell. The file has one way to
+	// say that, and it has to survive being read back as a single cell rather
+	// than as two rows.
+	test('a value containing a newline is written as one quoted field', () => {
+		const doc = parseCsv('a,b\n1,2\n');
+		assert.equal(setCell(doc, 1, 0, 'First Line\nSecond Line'), true);
+		assert.equal(serializeCsv(doc), 'a,b\n"First Line\nSecond Line",2\n');
+	});
+
+	test('and comes back as one cell in one row', () => {
+		const doc = parseCsv('a,b\n1,2\n');
+		setCell(doc, 1, 0, 'First Line\nSecond Line');
+
+		const reread = parseCsv(serializeCsv(doc));
+		assert.equal(reread.rows.length, 2);
+		assert.equal(reread.rows[1]?.fields.length, 2);
+		assert.equal(reread.rows[1]?.fields[0]?.value, 'First Line\nSecond Line');
+		assert.equal(serializeCsv(reread), serializeCsv(doc));
+	});
 });
 
 describe('rows', () => {

@@ -121,6 +121,11 @@
 	font-size: var(--font-ui-small);
 }
 
+/* A file with no columns has no header to show either. */
+.rich-csv-table.is-hidden {
+	display: none;
+}
+
 .rich-csv-table th,
 .rich-csv-table td {
 	padding: 0;
@@ -162,7 +167,12 @@
 	z-index: 4;
 }
 
-.rich-csv-filter-row th {
+/* Both rows are sticky; only the offset differs. The `thead` in the selector is
+   not decoration — without it this loses on specificity to the `top: 0` above,
+   and the filter row pins on top of the names instead of under them. The offset
+   is exactly one row because that is what the names row is: a cell of
+   `--rich-csv-cell-height` plus its 1px bottom border. */
+.rich-csv-table thead .rich-csv-filter-row th {
 	top: var(--rich-csv-row-height);
 }
 
@@ -267,8 +277,19 @@
 	box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
-.rich-csv-cell.is-editing {
-	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+/* The cell being edited holds a textarea that may be taller than one row, so it
+   stops clipping its contents and is the box that textarea positions against.
+   Qualified past `.rich-csv-table td`, whose `overflow: hidden` it overrides —
+   and the pinned case is spelled out separately, because `position: relative`
+   on a pinned cell would take it out of its column and scroll it away. */
+.rich-csv-table td.rich-csv-cell.is-editing {
+	position: relative;
+	overflow: visible;
+	z-index: 6;
+}
+
+.rich-csv-table td.rich-csv-cell.is-editing.is-pinned {
+	position: sticky;
 }
 
 /* Qualified with the table: `.rich-csv-table td` sets padding to 0 and would
@@ -285,19 +306,38 @@
 	user-select: none;
 }
 
+/*
+ * A textarea, because Shift+Enter puts a newline in a cell.
+ *
+ * It is positioned over its cell rather than inside it: growing a cell would
+ * change the row's height, and the virtualised body places every row by
+ * multiplying a row height that is the same for all of them. Floating means a
+ * three-line edit covers the two rows below it and puts nothing out of place.
+ */
 .rich-csv-editor {
+	position: absolute;
+	top: 0;
+	left: 0;
 	width: 100%;
 	height: var(--rich-csv-cell-height);
+	min-height: var(--rich-csv-cell-height);
 	padding: 0 calc(var(--size-4-2) - 1px);
 	border: none;
 	border-radius: 0;
-	box-shadow: none;
+	box-shadow: 0 0 0 2px var(--interactive-accent);
 	background-color: var(--background-primary);
+	font-family: inherit;
 	font-size: var(--font-ui-small);
+	/* One line is exactly a row tall, so the common case sits where the text it
+	   replaced was, and each further line adds exactly one row. */
+	line-height: var(--rich-csv-cell-height);
+	white-space: pre-wrap;
+	overflow: hidden;
+	resize: none;
 }
 
 .rich-csv-editor:focus {
-	box-shadow: none;
+	box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 
 .rich-csv-spacer td {
@@ -306,11 +346,24 @@
 	padding: 0;
 }
 
-.rich-csv-empty td {
+/* Beside the table, not in it: the table is only as wide as its columns add up
+   to, which for a file with no columns is the 56px of the row-number gutter,
+   and a message in a cell that wide is a message nobody can read. */
+.rich-csv-empty {
+	display: none;
+}
+
+.rich-csv-empty.is-visible {
+	display: block;
+	/* Sticky so a table wider than the pane does not carry the message off to
+	   the right when the columns are scrolled. */
+	position: sticky;
+	left: 0;
+	width: 100%;
+	box-sizing: border-box;
 	padding: var(--size-4-6) var(--size-4-4);
 	color: var(--text-muted);
 	text-align: center;
-	border: none;
 }
 
 .rich-csv-empty-action {

@@ -83,6 +83,8 @@ export class TableGrid {
 	private colgroupEl!: HTMLElement;
 	private headEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
+	/** The "this file is empty" message, beside the table rather than in it. */
+	private emptyEl!: HTMLElement;
 	private statusEl!: HTMLElement;
 	private noticeEl!: HTMLElement;
 
@@ -91,7 +93,8 @@ export class TableGrid {
 	private readonly selection = new Set<number>();
 	/** The row a shift-click extends a selection from. */
 	private anchor: number | null = null;
-	private editor: HTMLInputElement | null = null;
+	/** A textarea, not an input: a cell is allowed to contain a newline. */
+	private editor: HTMLTextAreaElement | null = null;
 	private editing: CellRef | null = null;
 	private windowStart = 0;
 	private windowEnd = 0;
@@ -193,6 +196,10 @@ export class TableGrid {
 		this.colgroupEl = this.tableEl.createEl('colgroup');
 		this.headEl = this.tableEl.createEl('thead');
 		this.bodyEl = this.tableEl.createEl('tbody');
+		// A sibling of the table rather than a row inside it. The table is only as
+		// wide as its columns add up to — 56px for a file with no columns at all —
+		// and a message in a cell of that table is a message clipped to that width.
+		this.emptyEl = this.scrollEl.createDiv({ cls: 'rich-csv-empty' });
 
 		this.statusEl = this.root.createDiv({ cls: 'rich-csv-status' });
 
@@ -426,6 +433,20 @@ export class TableGrid {
 	// ------------------------------------------------------------------ body
 
 	private renderBody(): void {
+		// Measured *before* the body is emptied, and this order is the whole
+		// difference between a grid that scrolls and one that does not.
+		//
+		// Emptying the tbody collapses the table to its header. Reading a layout
+		// property while it is in that state — which `clientHeight` and
+		// `offsetHeight` both do — makes the browser flush layout, see a scroll
+		// container whose content no longer overflows, and clamp `scrollTop` to
+		// zero. Since this runs on every scroll event, the wheel would move the
+		// view down and this would snap it straight back to the top.
+		const height = this.rowHeight;
+		const scrollTop = this.scrollEl.scrollTop;
+		const viewport = Math.max(this.scrollEl.clientHeight, 400);
+		const headHeight = this.headEl.offsetHeight;
+
 		// Scrolling can take the row being edited off screen. The edit is kept
 		// rather than dropped, which is what a spreadsheet does too.
 		this.commitEdit();
@@ -433,16 +454,16 @@ export class TableGrid {
 
 		const total = this.model.visible.length;
 		if (total === 0) {
+			this.windowStart = 0;
+			this.windowEnd = 0;
 			this.renderEmptyState();
 			return;
 		}
 
-		const height = this.rowHeight;
-		const viewport = Math.max(this.scrollEl.clientHeight, 400);
-		const headHeight = this.headEl.offsetHeight;
+		this.showEmptyState(false);
 
-		const first = Math.max(0, Math.floor(this.scrollEl.scrollTop / height) - OVERSCAN);
-		const last = Math.min(total, Math.ceil((this.scrollEl.scrollTop + viewport - headHeight) / height) + OVERSCAN);
+		const first = Math.max(0, Math.floor(scrollTop / height) - OVERSCAN);
+		const last = Math.min(total, Math.ceil((scrollTop + viewport - headHeight) / height) + OVERSCAN);
 		this.windowStart = first;
 		this.windowEnd = last;
 
@@ -452,6 +473,12 @@ export class TableGrid {
 			if (rowIndex !== undefined) this.renderRow(rowIndex);
 		}
 		this.spacer((total - last) * height);
+
+		// Belt and braces for the clamp above: nothing between the measurement and
+		// here reads layout, so it should not have happened — but a filter or a
+		// delete legitimately makes the document shorter, and putting the position
+		// back lets the browser re-clamp it against the height it now has.
+		if (this.scrollEl.scrollTop !== scrollTop) this.scrollEl.scrollTop = scrollTop;
 	}
 
 	private spacer(height: number): void {
@@ -465,21 +492,29 @@ export class TableGrid {
 		return Math.max(1, this.model.columns.length + (this.host.settings.showRowNumbers ? 1 : 0));
 	}
 
+	/** Shows or hides the message, and with it the table it stands in for. */
+	private showEmptyState(visible: boolean): void {
+		this.emptyEl.toggleClass('is-visible', visible);
+		// A file with no columns has nothing to put in a header either, and an empty
+		// 56px header bar above the message is just a smudge.
+		this.tableEl.toggleClass('is-hidden', visible && this.model.columns.length === 0);
+	}
+
 	private renderEmptyState(): void {
-		const row = this.bodyEl.createEl('tr', { cls: 'rich-csv-empty' });
-		const cell = row.createEl('td', { attr: { colspan: String(this.columnSpan()) } });
+		this.emptyEl.empty();
+		this.showEmptyState(true);
 
 		if (!this.doc || this.doc.rows.length === 0) {
-			cell.createSpan({ text: 'This file is empty.' });
+			this.emptyEl.createSpan({ text: 'This file is empty.' });
 			if (this.host.readOnly) return;
-			const button = cell.createEl('button', { text: 'Start a table', cls: 'rich-csv-empty-action' });
+			const button = this.emptyEl.createEl('button', { text: 'Start a table', cls: 'rich-csv-empty-action' });
 			// Not registerDomEvent: this button is replaced on every render, and the
 			// view would keep a reference to each dead one until the tab closed.
 			button.addEventListener('click', () => void this.startTable());
 			return;
 		}
 
-		cell.createSpan({
+		this.emptyEl.createSpan({
 			text: isFiltering(this.state) ? 'No rows match.' : 'This file has a header row and nothing else.',
 		});
 	}
@@ -746,15 +781,31 @@ export class TableGrid {
 
 		cell.empty();
 		cell.addClass('is-editing');
-		const input = cell.createEl('input', { cls: 'rich-csv-editor', attr: { type: 'text' } });
+		const input = cell.createEl('textarea', {
+			cls: 'rich-csv-editor',
+			attr: { rows: '1', spellcheck: 'false' },
+		});
 		input.value = initial ?? cellValue(doc, row, column);
 		this.editor = input;
 		this.editing = { row, column };
 
+		// The editor floats over the rows below rather than pushing them down: the
+		// row height is what the virtualised body counts in, and a row that grew
+		// while it was being edited would put every row under it in the wrong place.
+		const grow = () => {
+			// Back to one row first: `scrollHeight` is never less than the height the
+			// element already has, so measuring a shrinking value without this would
+			// leave the editor at its high-water mark.
+			input.style.setProperty('height', `${this.rowHeight - 1}px`);
+			input.style.setProperty('height', `${input.scrollHeight}px`);
+		};
+
 		input.focus();
 		if (initial === undefined) input.select();
 		else input.setSelectionRange(input.value.length, input.value.length);
+		grow();
 
+		input.addEventListener('input', grow);
 		input.addEventListener('keydown', (event) => this.onEditorKey(event, row, column));
 		input.addEventListener('blur', () => this.commitEdit());
 	}
@@ -769,6 +820,10 @@ export class TableGrid {
 			return;
 		}
 		if (event.key === 'Enter') {
+			// Shift+Enter is the textarea's own newline, left alone on purpose. The
+			// value is written to the file as a quoted multi-line field — see
+			// `needsQuoting` in serialize.ts — and read back as one cell.
+			if (event.shiftKey) return;
 			event.preventDefault();
 			this.commitEdit();
 			this.moveActive(this.model.visible.indexOf(row) + 1, column);

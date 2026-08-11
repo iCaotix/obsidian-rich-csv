@@ -367,15 +367,18 @@ export class TableGrid {
 			this.state.widths[column.key] = Math.round(
 				clamp(startWidth + (moved.clientX - startX), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
 			);
+			// Only the column widths, and deliberately not a full render: rebuilding
+			// the head would replace the handle that currently holds pointer capture,
+			// and the drag would stop dead. Pinned columns to the right of this one
+			// therefore sit at a stale offset until the pointer comes up.
 			this.renderColumns();
-			// Every pinned column to the right of this one comes to rest somewhere else now.
-			if (this.state.pinned > 0) this.render();
 		};
 		const up = () => {
 			handle.removeEventListener('pointermove', move);
 			handle.removeEventListener('pointerup', up);
 			handle.removeEventListener('pointercancel', up);
 			this.host.onViewStateChange();
+			this.render();
 		};
 
 		handle.addEventListener('pointermove', move);

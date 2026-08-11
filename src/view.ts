@@ -83,6 +83,14 @@ export class RichCsvView extends TextFileView implements GridHost {
 	}
 
 	override setViewData(data: string, clear: boolean): void {
+		// Our own save comes back around as a change to the file. Rebuilding then
+		// would throw away the selection, the scroll position and the undo stack
+		// on every autosave, so an identical document is left alone.
+		if (!clear && this.doc && data === serializeCsv(this.doc)) {
+			this.data = data;
+			return;
+		}
+
 		this.data = data;
 		if (clear) this.clear();
 
@@ -113,9 +121,18 @@ export class RichCsvView extends TextFileView implements GridHost {
 		return doc;
 	}
 
-	/** Re-renders with the current settings. Changes nothing about the file. */
+	/**
+	 * Re-renders with the current settings. Changes nothing about the file, and
+	 * pointedly does not go back through `read`: that would recompute `unsafe`
+	 * against text this view produced, which always round-trips, and a file that
+	 * opened read-only would quietly become editable.
+	 */
 	refresh(): void {
-		if (this.doc) this.doc.quoteStyle = this.read(this.getViewData()).quoteStyle;
+		if (this.doc) {
+			this.doc.quoteStyle = this.host.settings.preserveQuoteStyle
+				? parseCsv(this.getViewData()).quoteStyle
+				: 'minimal';
+		}
 		this.grid?.setDocument(this.doc, this.state);
 	}
 

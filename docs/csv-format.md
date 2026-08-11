@@ -156,7 +156,27 @@ in and a sort is stable across reopens.
 
 ---
 
-## 4. What is not in the file
+## 4. Writing an order down
+
+The **Write order to file** button is the only thing in the plugin that changes which row is
+where. It appears in the toolbar while a sort is on, and it:
+
+- reorders **every** body row into the sort's order, including rows a filter is hiding — it
+  persists an ordering, and a version of it that wrote only the visible rows would delete the
+  rest;
+- leaves the header row where it is;
+- moves rows **whole**, with their exact source text, so a row that was quoted stays quoted
+  and the only lines that differ are the ones that changed places;
+- settles the trailing newline from the file, not from whichever row happens to end up last;
+- asks first, unless "Confirm before deleting" is off, and is undoable with `Cmd/Ctrl+Z`;
+- clears the sort afterwards, so the row numbers agree with the screen again;
+- does nothing at all — no write, no undo entry — if the file is already in that order.
+
+The order it writes is computed by `sortedOrder`, which must name every body row exactly once;
+`reorderRows` refuses anything else. That refusal is what stops a partial order from being a
+silent delete, and it is tested from both sides.
+
+## 5. What is not in the file
 
 None of this is ever written to your CSV:
 

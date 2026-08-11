@@ -4,7 +4,14 @@ import { describe, test } from 'node:test';
 import { parseCsv } from '../src/csv/parse.ts';
 import { serializeCsv } from '../src/csv/serialize.ts';
 import type { ViewState } from '../src/table/viewModel.ts';
-import { buildColumns, buildModel, emptyViewState, isFiltering, nextSort } from '../src/table/viewModel.ts';
+import {
+	buildColumns,
+	buildModel,
+	emptyViewState,
+	isFiltering,
+	nextSort,
+	sortedOrder,
+} from '../src/table/viewModel.ts';
 
 const FILE = ['title,year,status', 'Zulu,1964,3 - Done', 'Alpha,2011,1 - Pending', 'Mike,,2 - Not found', ''].join(
 	'\n',
@@ -109,6 +116,31 @@ describe('buildModel', () => {
 
 	test('an empty file has no columns either', () => {
 		assert.deepEqual(buildModel(parseCsv(''), state()).columns, []);
+	});
+});
+
+describe('sortedOrder', () => {
+	test('is every body row in the sort’s order', () => {
+		const doc = parseCsv(FILE);
+		assert.deepEqual(sortedOrder(doc, state({ sort: { column: 0, descending: false } })), [2, 3, 1]);
+	});
+
+	test('ignores the filters, so no row is ever left out of it', () => {
+		// This is what stops "write the sort" from deleting what the filter hides.
+		const doc = parseCsv(FILE);
+		const filtered = state({ sort: { column: 0, descending: false }, filters: { status: 'done' } });
+		assert.equal(buildModel(doc, filtered).visible.length, 1);
+		assert.deepEqual(sortedOrder(doc, filtered), [2, 3, 1]);
+	});
+
+	test('without a sort it is simply file order', () => {
+		assert.deepEqual(sortedOrder(parseCsv(FILE), state()), [1, 2, 3]);
+	});
+
+	test('and it does not touch the document', () => {
+		const doc = parseCsv(FILE);
+		sortedOrder(doc, state({ sort: { column: 1, descending: true } }));
+		assert.equal(serializeCsv(doc), FILE);
 	});
 });
 

@@ -105,6 +105,43 @@ export function deleteColumn(doc: CsvDocument, index: number): boolean {
 	return true;
 }
 
+/**
+ * Rearranges the body rows into `order`, which is a permutation of their current
+ * indexes. The header stays where it is.
+ *
+ * This is the one operation that writes a row order, and it exists only behind
+ * an explicit button — a sort by itself never gets here. `order` must name every
+ * body row exactly once: a partial order would mean deleting the rows left out,
+ * and this function will not do that by accident.
+ *
+ * Returns false when the order changes nothing, so that pressing the button
+ * twice is not two entries in the undo stack and two writes to disk.
+ */
+export function reorderRows(doc: CsvDocument, order: readonly number[], headerRows = 1): boolean {
+	const body = doc.rows.length - headerRows;
+	if (order.length !== body || body <= 0) return false;
+
+	const rows: Row[] = [];
+	const seen = new Set<number>();
+	let moved = false;
+
+	for (const [position, index] of order.entries()) {
+		if (index < headerRows || index >= doc.rows.length || seen.has(index)) return false;
+		const row = doc.rows[index];
+		if (!row) return false;
+		seen.add(index);
+		rows.push(row);
+		if (index !== headerRows + position) moved = true;
+	}
+
+	if (!moved) return false;
+	// A row carries the line terminator that followed it, and the row that ends
+	// up last may not be the one that did before. `serializeCsv` settles that
+	// from the document's own trailing-newline flag.
+	doc.rows = [...doc.rows.slice(0, headerRows), ...rows];
+	return true;
+}
+
 /** Moves a column to `to`, measured in the column order *before* the move. */
 export function moveColumn(doc: CsvDocument, from: number, to: number): boolean {
 	const width = columnCount(doc);

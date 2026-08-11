@@ -30,6 +30,10 @@ Dataview query this replaces. Click a column header a hundred times and `git dif
 empty. The file's own row order, which is usually insertion order and usually means
 something, is never lost.
 
+When you *do* want that order written down, there is a **Write order to file** button, which
+appears in the toolbar only while a sort is on. That is a deliberate, one-off, undoable act —
+the difference between a tool that can reorder a file and one that reorders it behind you.
+
 What is written is what you typed, and nothing else. Open a file, change one cell, save: the
 diff is one line. That holds because the plugin keeps the *original text* of every field it
 did not touch — the quoting, the delimiter, the line endings, the BOM, the trailing newline
@@ -68,6 +72,10 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Sort** by any column, ascending or descending, in memory only. Numbers sort as numbers,
   dates as dates, and empty cells always sink to the bottom in both directions — an empty
   cell is a missing value, not a small one.
+- **Write that order into the file** when you want it kept, with the button that appears
+  beside the sort. Every row is reordered, including any the filter is hiding — the button
+  persists an ordering and never removes a row. The sort clears afterwards, because the file
+  is now in that order.
 - **Filter** per column and **search** across all of them at once. The filters are remembered
   per file; the search is not, because a search is a question you are asking now rather than a
   setting. Neither goes anywhere near your data.
@@ -96,7 +104,9 @@ worse than not having one, so on mobile columns take the width from the settings
   not a thing that can be built, and the request for one has been declined on principle.
   Obsidian's own answer to a table is its CSV importer: one note per row, then a `.base`
   over them.
-- **No writing on sort.** See above. It is the whole point.
+- **No writing on sort.** Only the explicit button writes an order, and it asks first. A
+  setting that made every header click rewrite the file would be a footgun with a switch on
+  it.
 
 ## Options
 

@@ -10,6 +10,29 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-11 — One button writes the order, and it sorts the hidden rows too
+
+Sorting is free and never touches the file — but an order you have arrived at is
+sometimes the order you want kept, and the answer to that cannot be "go and sort
+it in a shell". So: a **Write order to file** button, present in the toolbar only
+while a sort is on.
+
+What makes it not a reversal of the decision below is that it is an *act*. It is
+pressed, it asks first, it produces one diff, and `Cmd/Ctrl+Z` undoes it. The
+thing that was rejected, and still is, is a setting that makes every header click
+rewrite the file.
+
+**Filters are deliberately not applied.** The button reorders every body row,
+including the ones a filter is hiding. Writing only the visible rows would delete
+the rest, which is a thing a button called "write the order" must never do — so
+`sortedOrder` ignores the filters, and `reorderRows` refuses any order that does
+not name every body row exactly once. The refusal is the real guard: it makes a
+partial order a no-op rather than a deletion, whatever calls it.
+
+The sort clears afterwards. The file is now in that order, so a view sort on top
+would show the same thing while making the row numbers disagree with the screen
+again for nothing.
+
 ## 2026-08-11 — Markdown tables convert one way, into a file
 
 The command takes the pipe table under the cursor and writes a `.csv` next to

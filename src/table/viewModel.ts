@@ -151,6 +151,20 @@ export function sortRows(
 	});
 }
 
+/**
+ * Every body row in the order the sort puts them, **filters ignored**.
+ *
+ * This is what the "write this sort into the file" button writes. Filters are
+ * deliberately not applied: the button persists an ordering, and a version of it
+ * that wrote only the visible rows would delete the rest.
+ */
+export function sortedOrder(doc: CsvDocument, state: ViewState): number[] {
+	const columns = buildColumns(doc, state);
+	const rows: number[] = [];
+	for (let row = HEADER_ROWS; row < doc.rows.length; row++) rows.push(row);
+	return sortRows(doc, columns, state, rows);
+}
+
 /** The three states a header cycles through: off → ascending → descending → off. */
 export function nextSort(current: SortState | null, column: number): SortState | null {
 	if (!current || current.column !== column) return { column, descending: false };

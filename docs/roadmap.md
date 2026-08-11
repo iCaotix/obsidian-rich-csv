@@ -108,10 +108,14 @@ guarantees the bytes.
 
 **SQL over CSV files.** Same, and csvzall does that too.
 
-**Sorting the file on disk.** Offered as an option it would be a footgun with a
-setting on it; the plugin's central promise is that a sort is free. If a file
-genuinely wants to be sorted, sorting it once is a text operation and every
-scripting language has it.
+**Sorting the file on disk *automatically*.** As a setting — "always write the
+sort" — this would be a footgun with a switch on it, and it would cost the plugin
+its central promise that a sort is free.
+
+Writing an order down *on purpose* is a different thing, and it now exists: the
+**Write order to file** button, added 2026-08-11. One press, one diff, undoable,
+and it asks first. The line between the two is the same one as everywhere else
+here — the plugin does not write anything nobody asked it to.
 
 **A Bases view over CSV rows.** Not possible. Bases enumerates files and only
 files, there is no data-source hook, and the request for one has been declined on

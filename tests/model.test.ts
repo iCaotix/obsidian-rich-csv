@@ -11,6 +11,7 @@ import {
 	insertRow,
 	moveColumn,
 	renameColumn,
+	reorderRows,
 	setCell,
 	toMatrix,
 } from '../src/csv/model.ts';
@@ -77,6 +78,67 @@ describe('rows', () => {
 		const doc = parseCsv('h\n1\n');
 		assert.equal(deleteRows(doc, [7]), false);
 		assert.equal(doc.rows.length, 2);
+	});
+});
+
+describe('reorderRows', () => {
+	test('rearranges the body and leaves the header where it is', () => {
+		const doc = parseCsv('h\nc\na\nb\n');
+		assert.equal(reorderRows(doc, [2, 3, 1]), true);
+		assert.equal(serializeCsv(doc), 'h\na\nb\nc\n');
+	});
+
+	test('an order that changes nothing reports no change', () => {
+		const doc = parseCsv('h\na\nb\n');
+		assert.equal(reorderRows(doc, [1, 2]), false);
+		assert.equal(serializeCsv(doc), 'h\na\nb\n');
+	});
+
+	// The guards below are what stop a partial order from being a silent delete.
+	test('refuses an order that leaves a row out', () => {
+		const doc = parseCsv('h\na\nb\nc\n');
+		assert.equal(reorderRows(doc, [3, 1]), false);
+		assert.equal(serializeCsv(doc), 'h\na\nb\nc\n');
+	});
+
+	test('refuses an order that names a row twice', () => {
+		const doc = parseCsv('h\na\nb\n');
+		assert.equal(reorderRows(doc, [2, 2]), false);
+		assert.equal(serializeCsv(doc), 'h\na\nb\n');
+	});
+
+	test('refuses to move the header into the body', () => {
+		const doc = parseCsv('h\na\nb\n');
+		assert.equal(reorderRows(doc, [0, 1]), false);
+	});
+
+	test('refuses an index that is not there', () => {
+		const doc = parseCsv('h\na\nb\n');
+		assert.equal(reorderRows(doc, [1, 9]), false);
+	});
+
+	test('a file with only a header has nothing to reorder', () => {
+		const doc = parseCsv('h\n');
+		assert.equal(reorderRows(doc, []), false);
+	});
+
+	test('the trailing newline is a property of the file, not of the row that was last', () => {
+		// 'b' has no terminator and ends up in the middle; 'a' becomes last.
+		const doc = parseCsv('h\na\nb');
+		assert.equal(reorderRows(doc, [2, 1]), true);
+		assert.equal(serializeCsv(doc), 'h\nb\na');
+	});
+
+	test('and a file that ended with one still does', () => {
+		const doc = parseCsv('h\na\nb\n');
+		reorderRows(doc, [2, 1]);
+		assert.equal(serializeCsv(doc), 'h\nb\na\n');
+	});
+
+	test('rows keep their own quoting when they move', () => {
+		const doc = parseCsv('h\n"b"\na\n');
+		assert.equal(reorderRows(doc, [2, 1]), true);
+		assert.equal(serializeCsv(doc), 'h\na\n"b"\n');
 	});
 });
 

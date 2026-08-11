@@ -1,5 +1,5 @@
 import type { App, Component } from 'obsidian';
-import { Menu, Platform, setIcon, setTooltip } from 'obsidian';
+import { Menu, Notice, Platform, setIcon, setTooltip } from 'obsidian';
 
 import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount } from '../csv/document.ts';
@@ -12,6 +12,7 @@ import {
 	insertRow,
 	moveColumn,
 	renameColumn,
+	reorderRows,
 	setCell,
 } from '../csv/model.ts';
 import { COLUMN_TYPES } from '../csv/types.ts';
@@ -20,7 +21,7 @@ import { confirm, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { buildModel, isFiltering, nextSort } from './viewModel.ts';
+import { buildModel, isFiltering, nextSort, sortedOrder } from './viewModel.ts';
 
 /**
  * The table.
@@ -75,6 +76,8 @@ export class TableGrid {
 	private model: TableModel = { columns: [], visible: [], total: 0 };
 
 	private searchEl!: HTMLInputElement;
+	/** Only shown while a sort is on: there is nothing to write otherwise. */
+	private writeSortEl!: HTMLElement;
 	private scrollEl!: HTMLElement;
 	private tableEl!: HTMLElement;
 	private colgroupEl!: HTMLElement;
@@ -118,6 +121,9 @@ export class TableGrid {
 	/** Rebuilds everything: the model, the columns, the visible window. */
 	render(): void {
 		this.model = this.doc ? buildModel(this.doc, this.state) : { columns: [], visible: [], total: 0 };
+		// A button that appears the moment there is something for it to do, and is
+		// absent the rest of the time, rather than a permanently greyed-out one.
+		this.writeSortEl.toggleClass('is-hidden', this.state.sort === null || this.host.readOnly);
 		this.renderNotice();
 		this.renderColumns();
 		this.renderHead();
@@ -170,6 +176,16 @@ export class TableGrid {
 			void this.addColumnAtEnd();
 		});
 
+		// Labelled rather than an icon, and last in the toolbar. It is the one
+		// control here that changes the file rather than the view, it is only
+		// present when a sort is on, and appearing at the end means none of the
+		// buttons beside it move when it does.
+		this.writeSortEl = toolbar.createEl('button', { cls: 'rich-csv-write-sort is-hidden' });
+		setIcon(this.writeSortEl.createSpan({ cls: 'rich-csv-write-sort-icon' }), 'lucide-arrow-down-narrow-wide');
+		this.writeSortEl.createSpan({ text: 'Write order to file' });
+		setTooltip(this.writeSortEl, 'Reorder the rows in the file to match this sort');
+		component.registerDomEvent(this.writeSortEl, 'click', () => void this.writeSortToFile());
+
 		this.noticeEl = this.root.createDiv({ cls: 'rich-csv-notice' });
 
 		this.scrollEl = this.root.createDiv({ cls: 'rich-csv-scroll', attr: { tabindex: '0' } });
@@ -187,11 +203,12 @@ export class TableGrid {
 		this.delegateBody();
 	}
 
-	private iconButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): void {
+	private iconButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): HTMLElement {
 		const button = parent.createEl('button', { cls: 'clickable-icon rich-csv-action' });
 		setIcon(button, icon);
 		setTooltip(button, label);
 		this.host.component.registerDomEvent(button, 'click', onClick);
+		return button;
 	}
 
 	private renderNotice(): void {
@@ -939,6 +956,55 @@ export class TableGrid {
 	}
 
 	// ------------------------------------------------------------ operations
+
+	/**
+	 * The one place a sort reaches the file, and only because it was asked to.
+	 *
+	 * Filters are not applied — see `sortedOrder`. The sort is cleared afterwards,
+	 * because the file is now in that order and a view sort on top of it would
+	 * show the same thing while making the row numbers disagree with the screen
+	 * again for no reason.
+	 */
+	private async writeSortToFile(): Promise<void> {
+		const doc = this.doc;
+		const sort = this.state.sort;
+		if (this.host.readOnly || !doc || !sort) return;
+
+		const column = this.model.columns.find((candidate) => candidate.index === sort.column);
+		const name = column?.name || `column ${sort.column + 1}`;
+		const order = sortedOrder(doc, this.state);
+
+		if (this.host.settings.confirmDestructive) {
+			const hidden = this.model.total - this.model.visible.length;
+			const ok = await confirm(this.host.app, {
+				title: 'Write this sort into the file',
+				message:
+					`${this.model.total} rows will be written in ${name} ${sort.descending ? 'descending' : 'ascending'} order. ` +
+					(hidden > 0
+						? `The ${hidden} rows the filter is hiding are sorted too, not removed. `
+						: '') +
+					'This is a change to the file, and it is the only thing sorting ever writes. Cmd/Ctrl+Z undoes it.',
+				cta: 'Write it',
+			});
+			if (!ok) return;
+		}
+
+		if (!reorderRows(doc, order)) {
+			new Notice('The file is already in that order.');
+			this.applySort(null);
+			return;
+		}
+
+		// Every row index just moved, so nothing that referred to one still means
+		// what it did.
+		this.active = null;
+		this.selection.clear();
+		this.anchor = null;
+
+		this.host.onDocumentChange();
+		this.applySort(null);
+		new Notice(`Rows written in ${name} order.`);
+	}
 
 	private applySort(sort: ViewState['sort']): void {
 		this.state.sort = sort;

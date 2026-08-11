@@ -99,6 +99,9 @@
 .rich-csv-table th,
 .rich-csv-table td {
 	padding: 0;
+	/* The col widths are border-box widths, and the pinned-column offsets are
+	   computed from those same numbers. Do not let a theme make them content-box. */
+	box-sizing: border-box;
 	margin: 0;
 	border-right: 1px solid var(--background-modifier-border);
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -243,7 +246,9 @@
 	box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
-.rich-csv-number {
+/* Qualified with the table: `.rich-csv-table td` sets padding to 0 and would
+   otherwise out-specify this one, leaving the number flush against the border. */
+.rich-csv-table td.rich-csv-number {
 	height: var(--rich-csv-cell-height);
 	line-height: var(--rich-csv-cell-height);
 	color: var(--text-faint);

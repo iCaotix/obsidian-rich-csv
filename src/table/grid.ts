@@ -76,6 +76,7 @@ export class TableGrid {
 
 	private searchEl!: HTMLInputElement;
 	private scrollEl!: HTMLElement;
+	private tableEl!: HTMLElement;
 	private colgroupEl!: HTMLElement;
 	private headEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
@@ -172,10 +173,10 @@ export class TableGrid {
 		this.noticeEl = this.root.createDiv({ cls: 'rich-csv-notice' });
 
 		this.scrollEl = this.root.createDiv({ cls: 'rich-csv-scroll', attr: { tabindex: '0' } });
-		const table = this.scrollEl.createEl('table', { cls: 'rich-csv-table' });
-		this.colgroupEl = table.createEl('colgroup');
-		this.headEl = table.createEl('thead');
-		this.bodyEl = table.createEl('tbody');
+		this.tableEl = this.scrollEl.createEl('table', { cls: 'rich-csv-table' });
+		this.colgroupEl = this.tableEl.createEl('colgroup');
+		this.headEl = this.tableEl.createEl('thead');
+		this.bodyEl = this.tableEl.createEl('tbody');
 
 		this.statusEl = this.root.createDiv({ cls: 'rich-csv-status' });
 
@@ -242,14 +243,26 @@ export class TableGrid {
 
 	private renderColumns(): void {
 		this.colgroupEl.empty();
+		let total = 0;
+
 		if (this.host.settings.showRowNumbers) {
 			const col = this.colgroupEl.createEl('col');
 			col.style.setProperty('width', `${ROW_NUMBER_WIDTH}px`);
+			total += ROW_NUMBER_WIDTH;
 		}
 		for (const column of this.model.columns) {
+			const width = this.widthOf(column);
 			const col = this.colgroupEl.createEl('col');
-			col.style.setProperty('width', `${this.widthOf(column)}px`);
+			col.style.setProperty('width', `${width}px`);
+			total += width;
 		}
+
+		// `table-layout: fixed` with an auto width takes the *container's* width
+		// and squeezes the columns into it — so a table wider than the pane never
+		// overflows, and never scrolls sideways. Stating the width is what makes
+		// the columns the widths they claim to be, and therefore also what makes
+		// the pinned-column offsets computed from those widths correct.
+		this.tableEl.style.setProperty('width', `${total}px`);
 	}
 
 	// ------------------------------------------------------------------ head
@@ -606,6 +619,10 @@ export class TableGrid {
 
 	private onKeyDown(event: KeyboardEvent): void {
 		if (this.editor) return;
+		// The filter boxes live in the thead, which is inside the scroll container
+		// this listener is on. Without this, typing into one is also a printable
+		// key arriving at the grid, which starts an edit on the selected cell.
+		if (isTextInput(event.target)) return;
 
 		if (event.key === 'Escape') {
 			if (this.selection.size === 0) return;
@@ -1058,6 +1075,13 @@ export class TableGrid {
 
 function asElement(target: EventTarget | null): HTMLElement | null {
 	return target instanceof HTMLElement ? target : null;
+}
+
+/** Something the user is typing into, whose keystrokes are not the grid's business. */
+function isTextInput(target: EventTarget | null): boolean {
+	const el = asElement(target);
+	if (!el) return false;
+	return el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement) || el.isContentEditable;
 }
 
 function clamp(value: number, min: number, max: number): number {

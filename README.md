@@ -1,0 +1,138 @@
+# Rich CSV
+
+An Obsidian view for `.csv` files: a real table you can sort, filter, search and edit —
+that writes back **only what you changed**.
+
+Obsidian shows a `.csv` as raw text. The two plugins that fix that are a five-year-old
+`0.0.1` whose own README warns that *"data loss is a very real possibility"*, and a
+maintained one that does everything except **sort and filter** — which is the one thing a
+table is for. This is the third answer: the sorting, and the care with the bytes.
+
+```
+┌──────────────────────────────────────────────────────┐
+│ Search…                          142 rows · 6 columns │
+├────┬──────────────┬──────────┬───────────┬───────────┤
+│  # │ title      ▲ │ status   │ year      │ type      │  ← click to sort
+│    │ [filter    ] │ [filter ]│ [filter  ]│ [filter  ]│  ← per column
+├────┼──────────────┼──────────┼───────────┼───────────┤
+│  1 │ …           │ 1 - Pen… │ 1954      │ Film      │
+│  2 │ …           │ 3 - Done │ 2011      │ Serie     │
+└────┴──────────────┴──────────┴───────────┴───────────┘
+```
+
+Requires Obsidian 1.8.0 or later. Desktop and mobile.
+
+## The one thing to know
+
+**Sorting and filtering never touch the file.** A sort is a way of looking at rows, not a
+way of storing them — the same thing Bases does, and the same thing `SORT … DESC` did in the
+Dataview query this replaces. Click a column header a hundred times and `git diff` stays
+empty. The file's own row order, which is usually insertion order and usually means
+something, is never lost.
+
+What is written is what you typed, and nothing else. Open a file, change one cell, save: the
+diff is one line. That holds because the plugin keeps the *original text* of every field it
+did not touch — the quoting, the delimiter, the line endings, the BOM, the trailing newline
+— and re-emits it verbatim. `a,b` does not become `"a","b"` because you edited row 40.
+
+And when that promise cannot be kept, the plugin says so instead of guessing: on open it
+re-serialises what it parsed and compares it to the file it read. If the two differ by a
+single byte, the table goes read-only and tells you why. A file it cannot round-trip is a
+file it will not write.
+
+## Install
+
+Not in the community catalogue. Two ways in the meantime.
+
+**From a release.** Download `main.js`, `manifest.json` and `styles.css` from the
+[latest release](https://github.com/<owner>/obsidian-rich-csv/releases/latest) and put all
+three in `<vault>/.obsidian/plugins/rich-csv/`. Or point
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) at `<owner>/obsidian-rich-csv` and let
+it handle updates.
+
+**From source.**
+
+```sh
+npm install
+npm run build
+npm run install-to-vault -- "/path/to/your/vault"
+```
+
+Then enable **Rich CSV** under Settings → Community plugins and open any `.csv` file.
+
+**One plugin per extension.** Obsidian hands `.csv` to whichever plugin registered it; CSV
+Lite, CSV Editor and csvzall all want the same one. Disable the others first.
+
+## What it does
+
+- **Sort** by any column, ascending or descending, in memory only. Numbers sort as numbers,
+  dates as dates, and empty cells always sink to the bottom in both directions — an empty
+  cell is a missing value, not a small one.
+- **Filter** per column and **search** across all of them at once. Both are view state, both
+  are remembered per file, neither is written anywhere near your data.
+- **Edit cells** by clicking, or by typing on a selected one. Arrow keys move, `Enter`
+  commits and drops down, `Tab` commits and moves right, `Escape` reverts.
+- **Rows and columns.** Insert, duplicate, delete, rename a header, move a column left or
+  right — from the right-click menu on a row number or a column header.
+- **Undo** inside the view, `Cmd`/`Ctrl+Z`, back to how the file was when you opened it.
+- **Frozen header and pinned columns.** The header row and the first *n* columns stay put
+  while the rest scrolls sideways.
+- **Raw source toggle.** One click to the plain text and back, so a file that confuses the
+  table is still repairable by hand — in the same tab, without another editor.
+- **Markdown tables both ways.** Turn the pipe table under your cursor into a `.csv` file,
+  or copy a whole CSV back out as a pipe table.
+
+Everything above works on a phone, with larger touch targets and a cell editor that does not
+fight the on-screen keyboard.
+
+## What it deliberately does not do
+
+- **No formulas, no charts, no queries.** This is a table, not a spreadsheet. csvzall does
+  SQL over CSV if that is what you want.
+- **No `.csv` in Bases.** Bases enumerates files and only files; a CSV-backed Bases view is
+  not a thing that can be built, and the request for one has been declined on principle.
+  Obsidian's own answer to a table is its CSV importer: one note per row, then a `.base`
+  over them.
+- **No writing on sort.** See above. It is the whole point.
+
+## Options
+
+Settings → Community plugins → Rich CSV.
+
+| Setting | Meaning |
+| --- | --- |
+| Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
+| Remember view state | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
+| Confirm destructive edits | Ask before deleting a row or a column. On by default |
+| Default column width | Pixels. Columns are resizable by dragging their edge, and the width is remembered per file |
+| Preserve quoting style | Match the file's own habit when writing a new field — if it quotes everything, so do we. On by default; off means quote only where the format requires it |
+
+## Docs
+
+| Document | Contents |
+| --- | --- |
+| [docs/csv-format.md](docs/csv-format.md) | What counts as a number, a date, a delimiter — and exactly what round-tripping guarantees |
+| [docs/decisions.md](docs/decisions.md) | The choices that shaped the plugin, newest first |
+| [docs/dev-workflow.md](docs/dev-workflow.md) | Building, running and releasing it |
+| [docs/roadmap.md](docs/roadmap.md) | What could come next, and what deliberately will not |
+
+## Development
+
+```sh
+npm install
+npm run dev     # esbuild watch → main.js
+npm test        # the pure logic, runs in Node without Obsidian
+npm run build   # typecheck + production bundle
+npm run lint
+```
+
+The parser, the serialiser, the type inference, the sort and filter pass, the row and column
+operations and the markdown-table conversion have no Obsidian import between them. That is
+most of the plugin, and all of the part that can lose data, so it is all tested in plain
+Node. Edge cases in tests, appearance in the dev vault.
+
+## Status
+
+Pre-release. The view **writes to your vault** — that is what it is for — so the round-trip
+check above is not a nicety, it is the safety rail. Back up, or keep the vault in git, the
+same as you would with any editor.

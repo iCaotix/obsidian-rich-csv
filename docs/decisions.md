@@ -10,6 +10,29 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — An open editor outranks the row window
+
+The virtualised body rebuilds itself on every scroll, and that is what made the
+table unusable on a phone: opening the software keyboard shrinks the viewport,
+the browser scrolls the focused element into view, and the scroll handler emptied
+the tbody and took the textarea with it. Tapping a cell moved the table and
+cleared the edit in one motion.
+
+So while a cell is being edited, a scroll no longer re-renders. The rows on
+screen stay the rows on screen — they are still the right ones, since the
+overscan covers more than a keyboard's worth of movement — and the body catches
+up the moment the edit ends. It costs a stale window in the one case where
+somebody scrolls a long way with an editor open, which is not a thing anybody
+does on purpose.
+
+The mobile gestures that were missing follow from the same place: a right-click
+is not available, so the column menu is a button in the header and the row menu
+is a long press, implemented on pointer events because `contextmenu` on long
+press is a platform coin-flip. The resize handle is a thumb-sized strip inside
+the header rather than a sliver over its border, and a press that never travels
+five pixels is handed back as a header tap — which is what makes covering that
+territory free.
+
 ## 2026-08-11 — One button writes the order, and it sorts the hidden rows too
 
 Sorting is free and never touches the file — but an order you have arrived at is

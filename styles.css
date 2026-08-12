@@ -424,12 +424,51 @@
 	max-width: none;
 }
 
-/* Touch has no hover to reveal a 7px handle with, and a stray drag on one is
-   worse than not having it: resize from the settings' default width instead. */
+/* Touch has no hover to reveal a 7px sliver with, so on mobile the handle is a
+   thumb-sized strip *inside* the right-hand end of the header, with a visible
+   grip to say it is there. It covers what would otherwise be header, which is
+   why grid.ts hands a press that never travels back as a plain header tap. */
 .is-mobile .rich-csv-resize {
-	display: none;
+	right: 0;
+	width: 24px;
+}
+
+.is-mobile .rich-csv-resize::after {
+	content: '';
+	position: absolute;
+	top: 25%;
+	bottom: 25%;
+	right: 7px;
+	width: 2px;
+	border-radius: 1px;
+	background-color: var(--background-modifier-border-hover);
+}
+
+/* The column menu's only route on a phone, so it sits in the header itself,
+   after the name and the sort arrow, and keeps its width when the name is
+   ellipsised away. */
+.rich-csv-header-more {
+	display: flex;
+	align-items: center;
+	margin-left: auto;
+	/* Clear of the resize strip on the same edge. */
+	padding-right: 18px;
+	color: var(--text-muted);
+	flex: 0 0 auto;
+}
+
+.rich-csv-header-more .svg-icon {
+	width: 14px;
+	height: 14px;
 }
 
 .is-mobile .rich-csv-editor {
 	font-size: var(--font-ui-medium);
+}
+
+/* A press that opens the row menu must not also select the text under it. */
+.is-mobile .rich-csv-cell-content {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }

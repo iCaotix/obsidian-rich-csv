@@ -48,6 +48,12 @@ const ROW_HEIGHT_TOUCH = 40;
 const ROW_NUMBER_WIDTH = 56;
 /** Rows rendered above and below the viewport, so a flick does not show a gap. */
 const OVERSCAN = 8;
+/** How far a pointer must travel on a resize handle before it counts as a drag. */
+const RESIZE_SLOP = 5;
+/** How long a finger has to stay put on a row before the row menu opens. */
+const LONG_PRESS_MS = 500;
+/** How far it may drift in that time and still be a press rather than a scroll. */
+const LONG_PRESS_SLOP = 10;
 
 export interface GridHost {
 	readonly app: App;
@@ -96,6 +102,10 @@ export class TableGrid {
 	/** A textarea, not an input: a cell is allowed to contain a newline. */
 	private editor: HTMLTextAreaElement | null = null;
 	private editing: CellRef | null = null;
+	/** A scroll arrived while a cell was being edited, so the body owes a render. */
+	private bodyStale = false;
+	/** A long press opened the row menu, and the tap it ends with is not an edit. */
+	private suppressTap = false;
 	private windowStart = 0;
 	private windowEnd = 0;
 
@@ -203,7 +213,7 @@ export class TableGrid {
 
 		this.statusEl = this.root.createDiv({ cls: 'rich-csv-status' });
 
-		component.registerDomEvent(this.scrollEl, 'scroll', () => this.renderBody());
+		component.registerDomEvent(this.scrollEl, 'scroll', () => this.onScroll());
 		component.registerDomEvent(this.scrollEl, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event));
 
 		this.delegateHead();
@@ -317,6 +327,16 @@ export class TableGrid {
 				setIcon(arrow, sort.descending ? 'lucide-arrow-down' : 'lucide-arrow-up');
 			}
 
+			// Everything the column menu holds — pinning, the type override, insert,
+			// rename, delete — hangs off a right-click, and a phone has no such thing.
+			// Long-press produces a `contextmenu` event on some platforms and a text
+			// selection on others, which is not a basis for the only route to half the
+			// features, so on mobile the header carries a button that says so.
+			if (Platform.isMobile) {
+				const more = label.createSpan({ cls: 'rich-csv-header-more' });
+				setIcon(more, 'lucide-chevron-down');
+			}
+
 			setTooltip(cell, `${column.name || 'Unnamed column'} · ${column.type}${column.overridden ? ' (set by you)' : ''}`);
 			cell.createDiv({ cls: 'rich-csv-resize' });
 		}
@@ -350,6 +370,10 @@ export class TableGrid {
 			if (!target || target.closest('.rich-csv-resize') || target.closest('.rich-csv-filter')) return;
 			const column = this.columnFrom(target);
 			if (!column) return;
+			if (target.closest('.rich-csv-header-more')) {
+				this.columnMenu(event, column);
+				return;
+			}
 			this.applySort(nextSort(this.state.sort, column.index));
 		});
 
@@ -392,18 +416,29 @@ export class TableGrid {
 		});
 	}
 
+	/**
+	 * Dragging a column edge, by mouse or by finger.
+	 *
+	 * The finger is why there is a slop threshold. On a phone the handle has to be
+	 * wide enough to hit and therefore sits *inside* the right-hand end of the
+	 * header, over territory that was a plain header tap before — so a press that
+	 * never travels `RESIZE_SLOP` is handed back as one. Nothing is written to the
+	 * width until it does, which also means a stray touch leaves no trace.
+	 */
 	private startResize(event: PointerEvent, handle: HTMLElement, column: Column): void {
 		event.preventDefault();
 		event.stopPropagation();
 
 		const startX = event.clientX;
 		const startWidth = this.widthOf(column);
+		let dragging = false;
 		handle.setPointerCapture(event.pointerId);
 
 		const move = (moved: PointerEvent) => {
-			this.state.widths[column.key] = Math.round(
-				clamp(startWidth + (moved.clientX - startX), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
-			);
+			const delta = moved.clientX - startX;
+			if (!dragging && Math.abs(delta) < RESIZE_SLOP) return;
+			dragging = true;
+			this.state.widths[column.key] = Math.round(clamp(startWidth + delta, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH));
 			// Only the column widths, and deliberately not a full render: rebuilding
 			// the head would replace the handle that currently holds pointer capture,
 			// and the drag would stop dead. Pinned columns to the right of this one
@@ -414,6 +449,13 @@ export class TableGrid {
 			handle.removeEventListener('pointermove', move);
 			handle.removeEventListener('pointerup', up);
 			handle.removeEventListener('pointercancel', up);
+			if (!dragging) {
+				// Only where the handle covers part of the header. On a desktop it is a
+				// sliver straddling the border, and a click on a border sorting the
+				// column would be a surprise.
+				if (Platform.isMobile) this.applySort(nextSort(this.state.sort, column.index));
+				return;
+			}
 			this.host.onViewStateChange();
 			this.render();
 		};
@@ -432,7 +474,29 @@ export class TableGrid {
 
 	// ------------------------------------------------------------------ body
 
+	/**
+	 * A scroll normally means a new window of rows. While a cell is being edited
+	 * it means nothing of the sort.
+	 *
+	 * On a phone, opening the software keyboard shrinks the viewport and scrolls
+	 * the focused element into view — a scroll event, arriving a frame after the
+	 * edit began. Rebuilding the body on it emptied the tbody, took the textarea
+	 * with it, and the keyboard closed again over a cell that had reverted to
+	 * text: tapping a cell moved the table and cleared the edit. So an open editor
+	 * outranks the row window. The body keeps the rows it has — they are still the
+	 * right rows, the scroll moved by less than the overscan in every real case —
+	 * and catches up the moment the edit ends.
+	 */
+	private onScroll(): void {
+		if (this.editing) {
+			this.bodyStale = true;
+			return;
+		}
+		this.renderBody();
+	}
+
 	private renderBody(): void {
+		this.bodyStale = false;
 		// Measured *before* the body is emptied, and this order is the whole
 		// difference between a grid that scrolls and one that does not.
 		//
@@ -567,9 +631,14 @@ export class TableGrid {
 		// keyboard to start typing on.
 		if (Platform.isMobile) {
 			component.registerDomEvent(this.bodyEl, 'click', (event: MouseEvent) => {
+				if (this.suppressTap) {
+					this.suppressTap = false;
+					return;
+				}
 				const ref = this.cellFrom(asElement(event.target));
 				if (ref) this.beginEdit(ref.row, ref.column);
 			});
+			this.delegateLongPress();
 		}
 
 		component.registerDomEvent(this.bodyEl, 'contextmenu', (event: MouseEvent) => {
@@ -577,16 +646,64 @@ export class TableGrid {
 			const rowIndex = this.rowFrom(target);
 			if (rowIndex === null) return;
 			event.preventDefault();
-			const ref = this.cellFrom(target);
-			if (ref) this.setActive(ref.row, ref.column);
-			if (!this.selection.has(rowIndex)) {
-				this.selection.clear();
-				this.selection.add(rowIndex);
-				this.anchor = rowIndex;
-				this.renderBody();
-			}
-			this.rowMenu(event, rowIndex);
+			this.openRowMenu(event, target, rowIndex);
 		});
+	}
+
+	/**
+	 * Long press for the row menu, on mobile only.
+	 *
+	 * The same job `contextmenu` does with a mouse, done from pointer events
+	 * because that is the one way to get it that behaves the same on both phone
+	 * platforms. A press that drifts is a scroll and a press that is short is a
+	 * tap, so both cancel it; the tap that arrives after the menu has opened is
+	 * swallowed, or it would open an editor behind the menu.
+	 */
+	private delegateLongPress(): void {
+		const component = this.host.component;
+		let timer: number | null = null;
+		let origin: { x: number; y: number } | null = null;
+
+		const cancel = () => {
+			if (timer !== null) window.clearTimeout(timer);
+			timer = null;
+			origin = null;
+		};
+
+		component.registerDomEvent(this.bodyEl, 'pointerdown', (event: PointerEvent) => {
+			cancel();
+			if (this.editing || event.pointerType === 'mouse') return;
+			const target = asElement(event.target);
+			const rowIndex = this.rowFrom(target);
+			if (rowIndex === null) return;
+			origin = { x: event.clientX, y: event.clientY };
+			timer = window.setTimeout(() => {
+				timer = null;
+				this.suppressTap = true;
+				this.openRowMenu(event, target, rowIndex);
+			}, LONG_PRESS_MS);
+		});
+
+		component.registerDomEvent(this.bodyEl, 'pointermove', (event: PointerEvent) => {
+			if (!origin) return;
+			const drift = Math.hypot(event.clientX - origin.x, event.clientY - origin.y);
+			if (drift > LONG_PRESS_SLOP) cancel();
+		});
+		component.registerDomEvent(this.bodyEl, 'pointerup', cancel);
+		component.registerDomEvent(this.bodyEl, 'pointercancel', cancel);
+	}
+
+	/** Selects what the menu is about to act on, then opens it. */
+	private openRowMenu(event: MouseEvent, target: HTMLElement | null, rowIndex: number): void {
+		const ref = this.cellFrom(target);
+		if (ref) this.setActive(ref.row, ref.column);
+		if (!this.selection.has(rowIndex)) {
+			this.selection.clear();
+			this.selection.add(rowIndex);
+			this.anchor = rowIndex;
+			this.renderBody();
+		}
+		this.rowMenu(event, rowIndex);
 	}
 
 	private rowFrom(target: HTMLElement | null): number | null {
@@ -634,13 +751,19 @@ export class TableGrid {
 
 	// ----------------------------------------------------------- interaction
 
-	private setActive(row: number, column: number): void {
+	/**
+	 * `focus` is false only when an editor is about to take the focus anyway.
+	 * Moving it to the scroll container first and to a textarea a line later is
+	 * two focus changes in one gesture, and a phone answers that by opening the
+	 * keyboard and immediately closing it again.
+	 */
+	private setActive(row: number, column: number, focus = true): void {
 		this.commitEdit();
 		const previous = this.active;
 		if (previous) this.cellEl(previous.row, previous.column)?.removeClass('is-active');
 		this.active = { row, column };
 		this.cellEl(row, column)?.addClass('is-active');
-		this.scrollEl.focus();
+		if (focus) this.scrollEl.focus();
 	}
 
 	private selectRow(rowIndex: number, event: MouseEvent): void {
@@ -774,16 +897,18 @@ export class TableGrid {
 		if (this.host.readOnly || !doc) return;
 
 		this.commitEdit();
-		this.setActive(row, column);
+		this.setActive(row, column, false);
 
 		const cell = this.cellEl(row, column);
 		if (!cell) return;
 
 		cell.empty();
 		cell.addClass('is-editing');
+		// `enterkeyhint` is what puts a "done" key on a phone's keyboard rather than
+		// a newline glyph, which is what Enter does here: Shift+Enter is the newline.
 		const input = cell.createEl('textarea', {
 			cls: 'rich-csv-editor',
-			attr: { rows: '1', spellcheck: 'false' },
+			attr: { rows: '1', spellcheck: 'false', enterkeyhint: 'done' },
 		});
 		input.value = initial ?? cellValue(doc, row, column);
 		this.editor = input;
@@ -848,6 +973,7 @@ export class TableGrid {
 		const value = input.value;
 		input.remove();
 		this.writeCell(target.row, target.column, value);
+		this.catchUp();
 	}
 
 	private cancelEdit(): void {
@@ -855,6 +981,12 @@ export class TableGrid {
 		this.editor = null;
 		this.editing = null;
 		input?.remove();
+		this.catchUp();
+	}
+
+	/** Pays back whatever `onScroll` let the edit postpone. */
+	private catchUp(): void {
+		if (this.bodyStale) this.renderBody();
 	}
 
 	private writeCell(row: number, column: number, value: string): void {
@@ -916,6 +1048,20 @@ export class TableGrid {
 					this.render();
 				}),
 		);
+		// The other way back to the default width is a double-click on the resize
+		// handle, which is a gesture a touch screen does not really have.
+		if (this.state.widths[column.key] !== undefined) {
+			menu.addItem((item) =>
+				item
+					.setTitle('Reset column width')
+					.setIcon('lucide-move-horizontal')
+					.onClick(() => {
+						delete this.state.widths[column.key];
+						this.host.onViewStateChange();
+						this.render();
+					}),
+			);
+		}
 
 		if (!this.host.readOnly) {
 			menu.addSeparator();

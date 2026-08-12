@@ -92,9 +92,11 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Markdown tables both ways.** Turn the pipe table under your cursor into a `.csv` file,
   or copy a whole CSV back out as a pipe table.
 
-All of it works on a phone, with taller rows and one tap to edit. The one thing that does not
-is dragging a column edge to resize it: a 7-pixel grab handle with no hover to reveal it is
-worse than not having one, so on mobile columns take the width from the settings.
+All of it works on a phone, with taller rows and one tap to edit. Columns resize by dragging
+the grip at the right-hand end of a header — a thumb-sized strip rather than the desktop's
+7-pixel sliver, which is why a press that does not travel is handed back as a plain tap on the
+header and sorts. The column menu is a button in the header instead of a right-click, and the
+row menu is a long press.
 
 ## What it deliberately does not do
 

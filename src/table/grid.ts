@@ -17,16 +17,18 @@ import {
 } from '../csv/model.ts';
 import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
-import { confirm, prompt } from '../modals.ts';
+import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
 import type { Column, SortState, TableModel, ViewState } from './viewModel.ts';
 import {
+	CELL_ERROR,
 	addToSort,
 	afterDelete,
 	afterInsert,
 	afterMove,
 	buildModel,
+	emptyModel,
 	isFiltering,
 	nextSort,
 	remapSort,
@@ -90,7 +92,7 @@ export class TableGrid {
 
 	private doc: CsvDocument | null = null;
 	private state: ViewState;
-	private model: TableModel = { columns: [], visible: [], total: 0 };
+	private model: TableModel = emptyModel();
 
 	private searchEl!: HTMLInputElement;
 	/** Only shown while a sort is on: there is nothing to write otherwise. */
@@ -144,7 +146,7 @@ export class TableGrid {
 
 	/** Rebuilds everything: the model, the columns, the visible window. */
 	render(): void {
-		this.model = this.doc ? buildModel(this.doc, this.state) : { columns: [], visible: [], total: 0 };
+		this.model = this.doc ? buildModel(this.doc, this.state) : emptyModel();
 		// A button that appears the moment there is something for it to do, and is
 		// absent the rest of the time, rather than a permanently greyed-out one.
 		this.writeSortEl.toggleClass('is-hidden', this.state.sort.length === 0 || this.host.readOnly);
@@ -198,6 +200,9 @@ export class TableGrid {
 		});
 		this.iconButton(toolbar, 'lucide-columns-3', 'Add a column at the end', () => {
 			void this.addColumnAtEnd();
+		});
+		this.iconButton(toolbar, 'lucide-calculator', 'Add a column computed from the others', () => {
+			void this.addDerivedColumn();
 		});
 
 		// Labelled rather than an icon, and last in the toolbar. It is the one
@@ -330,6 +335,13 @@ export class TableGrid {
 			this.pin(cell, column.index);
 
 			const label = cell.createDiv({ cls: 'rich-csv-header-label' });
+			if (column.computed) {
+				// A mark on the header rather than on every cell: the column is computed,
+				// which is a fact about the column, and the cells have enough in them.
+				const mark = label.createSpan({ cls: 'rich-csv-computed-mark' });
+				setIcon(mark, column.computed.error ? 'lucide-alert-triangle' : 'lucide-calculator');
+				if (column.computed.error) mark.addClass('is-broken');
+			}
 			const name = label.createSpan({ cls: 'rich-csv-header-name', text: column.name || `Column ${column.index + 1}` });
 			if (!column.name) name.addClass('is-unnamed');
 
@@ -352,11 +364,22 @@ export class TableGrid {
 				setIcon(more, 'lucide-chevron-down');
 			}
 
-			setTooltip(cell, `${column.name || 'Unnamed column'} · ${column.type}${column.overridden ? ' (set by you)' : ''}`);
+			setTooltip(cell, this.headerTooltip(column));
 			cell.createDiv({ cls: 'rich-csv-resize' });
 		}
 
 		if (this.showFilters) this.renderFilterRow();
+	}
+
+	private headerTooltip(column: Column): string {
+		const name = column.name || 'Unnamed column';
+		const computed = column.computed;
+		if (!computed) return `${name} · ${column.type}${column.overridden ? ' (set by you)' : ''}`;
+		// The formula first: it is the answer to "where does this number come from",
+		// which is the only question this column ever raises.
+		return computed.error
+			? `${name} · ${computed.source}\n${computed.error}`
+			: `${name} · ${computed.source}\nComputed, never written to the file · ${column.type}`;
 	}
 
 	private renderFilterRow(): void {
@@ -619,7 +642,18 @@ export class TableGrid {
 			if (this.active && this.active.row === rowIndex && this.active.column === column.index) {
 				cell.addClass('is-active');
 			}
-			cell.createDiv({ cls: 'rich-csv-cell-content', text: cellValue(doc, rowIndex, column.index) });
+
+			const text = this.model.values.text(rowIndex, column);
+			const content = cell.createDiv({ cls: 'rich-csv-cell-content', text });
+			if (!column.computed) continue;
+
+			cell.addClass('is-computed');
+			if (text !== CELL_ERROR) continue;
+			content.addClass('is-error');
+			// Which row it went wrong in is the useful half — a formula is usually
+			// fine everywhere except the two rows with something odd in them.
+			const problem = this.model.values.problem(rowIndex, column);
+			if (problem) setTooltip(cell, problem);
 		}
 	}
 
@@ -919,6 +953,15 @@ export class TableGrid {
 		const doc = this.doc;
 		if (this.host.readOnly || !doc) return;
 
+		// A computed cell has no text of its own to change. Saying so beats an
+		// editor that accepts a value and throws it away on the next render.
+		const target = this.model.columns.find((candidate) => candidate.index === column);
+		if (target?.computed) {
+			this.setActive(row, column);
+			new Notice('This column is computed. Edit its formula from the column menu.');
+			return;
+		}
+
 		this.commitEdit();
 		this.setActive(row, column, false);
 
@@ -1116,6 +1159,28 @@ export class TableGrid {
 			);
 		}
 
+		// A derived column is view state, so its items are here whether or not the
+		// file can be written — and none of the ones below, which all change the
+		// file, apply to a column the file does not have.
+		if (column.computed) {
+			menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle('Edit formula…')
+					.setIcon('lucide-calculator')
+					.onClick(() => void this.editDerivedColumn(column)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Remove derived column')
+					.setIcon('lucide-trash-2')
+					.setWarning(true)
+					.onClick(() => this.removeDerivedColumn(column)),
+			);
+			menu.showAtMouseEvent(event);
+			return;
+		}
+
 		if (!this.host.readOnly) {
 			menu.addSeparator();
 			menu.addItem((item) =>
@@ -1147,7 +1212,9 @@ export class TableGrid {
 				item
 					.setTitle('Move right')
 					.setIcon('lucide-chevron-right')
-					.setDisabled(column.index === this.model.columns.length - 1)
+					// The last column the *file* has. The derived ones sit after it and
+					// are not somewhere a file column can be moved to.
+					.setDisabled(column.index >= this.fileColumns() - 1)
 					.onClick(() => this.moveColumnTo(column.index, column.index + 1)),
 			);
 			menu.addSeparator();
@@ -1309,6 +1376,91 @@ export class TableGrid {
 		this.host.onDocumentChange();
 		this.host.onViewStateChange();
 		this.render();
+	}
+
+	private fileColumns(): number {
+		return this.doc ? columnCount(this.doc) : 0;
+	}
+
+	// ------------------------------------------------------- derived columns
+
+	/**
+	 * A column the view computes and the file never hears about.
+	 *
+	 * Everything about it lives in the view state beside the sort and the filters
+	 * — the formula included — so the CSV keeps exactly the columns it had, and
+	 * another tool reading the same file sees no trace of this. That is the whole
+	 * argument for having them: see docs/decisions.md.
+	 */
+	private async addDerivedColumn(): Promise<void> {
+		const draft = await formulaPrompt(this.host.app, {
+			title: 'New derived column',
+			name: '',
+			formula: '',
+			cta: 'Add',
+			columns: this.referenceableColumns(),
+		});
+		if (!draft) return;
+
+		this.state.derived.push({
+			id: this.newDerivedId(),
+			name: draft.name.trim() || 'Computed',
+			formula: draft.formula,
+		});
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	private async editDerivedColumn(column: Column): Promise<void> {
+		const computed = column.computed;
+		const derived = computed ? this.state.derived.find((entry) => entry.id === computed.id) : undefined;
+		if (!derived) return;
+
+		const draft = await formulaPrompt(this.host.app, {
+			title: 'Edit derived column',
+			name: derived.name,
+			formula: derived.formula,
+			cta: 'Save',
+			columns: this.referenceableColumns(),
+		});
+		if (!draft) return;
+
+		derived.name = draft.name.trim() || derived.name;
+		derived.formula = draft.formula;
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	private removeDerivedColumn(column: Column): void {
+		const computed = column.computed;
+		if (!computed) return;
+		// No confirmation: nothing in the file changes, and the only loss is a line
+		// of formula the dialog would have shown either way.
+		this.state.derived = this.state.derived.filter((entry) => entry.id !== computed.id);
+		this.state.sort = remapSort(this.state.sort, afterDelete(column.index));
+		delete this.state.filters[column.key];
+		delete this.state.widths[column.key];
+		delete this.state.types[column.key];
+		if (this.state.pinned > column.index) this.state.pinned = column.index;
+		this.host.onViewStateChange();
+		this.render();
+	}
+
+	/** The names a formula can use: every named column, the derived ones included. */
+	private referenceableColumns(): string[] {
+		const names: string[] = [];
+		for (const column of this.model.columns) {
+			const name = column.name.trim();
+			if (name && !names.includes(name)) names.push(name);
+		}
+		return names;
+	}
+
+	private newDerivedId(): string {
+		for (;;) {
+			const id = Math.random().toString(36).slice(2, 10);
+			if (!this.state.derived.some((entry) => entry.id === id)) return id;
+		}
 	}
 
 	private async renameColumn(column: Column): Promise<void> {

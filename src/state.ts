@@ -112,8 +112,27 @@ export function parseViewState(raw: unknown): StoredViewState {
 		}
 	}
 
+	if (Array.isArray(raw.derived)) {
+		for (const entry of raw.derived) {
+			if (!isRecord(entry)) continue;
+			const { id, name, formula } = entry;
+			if (typeof id !== 'string' || !id || typeof name !== 'string' || typeof formula !== 'string') continue;
+			if (state.derived.some((kept) => kept.id === id)) continue;
+			// A formula that no longer parses is kept rather than dropped: the column
+			// shows its error and can be fixed, which is better than the column
+			// quietly disappearing along with the work that went into it.
+			state.derived.push({ id, name: name.slice(0, MAX_NAME), formula: formula.slice(0, MAX_FORMULA) });
+			if (state.derived.length >= MAX_DERIVED) break;
+		}
+	}
+
 	return state;
 }
+
+/** Ceilings on what comes back off disk. Nothing sane is anywhere near them. */
+const MAX_DERIVED = 32;
+const MAX_NAME = 200;
+export const MAX_FORMULA = 2000;
 
 export function toStored(state: ViewState): StoredViewState {
 	return {
@@ -122,6 +141,7 @@ export function toStored(state: ViewState): StoredViewState {
 		pinned: state.pinned,
 		types: { ...state.types },
 		widths: { ...state.widths },
+		derived: state.derived.map((column) => ({ ...column })),
 	};
 }
 
@@ -135,6 +155,7 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 		pinned: stored.pinned,
 		types: { ...stored.types },
 		widths: { ...stored.widths },
+		derived: stored.derived.map((column) => ({ ...column })),
 	};
 }
 
@@ -143,6 +164,7 @@ export function isDefaultState(state: StoredViewState): boolean {
 	return (
 		state.sort.length === 0 &&
 		state.pinned === 0 &&
+		state.derived.length === 0 &&
 		Object.keys(state.filters).length === 0 &&
 		Object.keys(state.types).length === 0 &&
 		Object.keys(state.widths).length === 0

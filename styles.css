@@ -379,6 +379,35 @@
 	margin-left: var(--size-4-3);
 }
 
+/* ---------------------------------------------------------------- computed */
+
+/* The mark is on the header, not on every cell: a computed column is a fact
+   about the column, and its cells have enough in them already. */
+.rich-csv-computed-mark {
+	display: flex;
+	align-items: center;
+	color: var(--text-faint);
+	flex: 0 0 auto;
+}
+
+.rich-csv-computed-mark.is-broken {
+	color: var(--text-error);
+}
+
+.rich-csv-computed-mark .svg-icon {
+	width: 13px;
+	height: 13px;
+}
+
+/* Faint enough to say "this one is not in the file", legible enough to read. */
+.rich-csv-table td.rich-csv-cell.is-computed {
+	background-color: var(--background-primary-alt);
+}
+
+.rich-csv-cell-content.is-error {
+	color: var(--text-error);
+}
+
 /* ------------------------------------------------------------------- status */
 
 .rich-csv-status {
@@ -421,6 +450,63 @@
 
 .rich-csv-settings-note {
 	margin-top: var(--size-4-4);
+}
+
+.rich-csv-formula-control {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.rich-csv-formula-input {
+	width: 100%;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	resize: vertical;
+}
+
+.rich-csv-formula-error {
+	display: none;
+}
+
+.rich-csv-formula-error.is-visible {
+	display: block;
+	margin: var(--size-2-2) 0 var(--size-4-2);
+	color: var(--text-error);
+	font-size: var(--font-ui-smaller);
+}
+
+.rich-csv-formula-help summary {
+	cursor: pointer;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.rich-csv-formula-columns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	align-items: center;
+	margin: var(--size-2-2) 0;
+}
+
+.rich-csv-formula-chip {
+	padding: 2px var(--size-2-3);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+/* Long enough that the list of functions does not push the buttons off screen. */
+.rich-csv-formula-functions {
+	max-height: 200px;
+	overflow-y: auto;
+	margin: 0;
+	padding-left: var(--size-4-4);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.rich-csv-formula-functions code {
+	font-size: var(--font-ui-smaller);
 }
 
 /* ------------------------------------------------------------------- mobile */

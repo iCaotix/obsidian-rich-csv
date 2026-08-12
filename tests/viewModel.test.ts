@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { columnCount } from '../src/csv/document.ts';
 import { parseCsv } from '../src/csv/parse.ts';
 import { serializeCsv } from '../src/csv/serialize.ts';
 import type { SortState, ViewState } from '../src/table/viewModel.ts';
 import {
+	CELL_ERROR,
 	addToSort,
 	afterDelete,
 	afterInsert,
@@ -155,6 +157,108 @@ describe('buildModel', () => {
 
 	test('an empty file has no columns either', () => {
 		assert.deepEqual(buildModel(parseCsv(''), state()).columns, []);
+	});
+});
+
+describe('derived columns', () => {
+	const SHOP = 'item,price,quantity\npen,2.5,4\nbook,12,1\nink,,2\n';
+
+	function withDerived(formula: string, name = 'total'): ViewState {
+		return state({ derived: [{ id: 'd1', name, formula }] });
+	}
+
+	function column(doc: ReturnType<typeof parseCsv>, view: ViewState) {
+		const model = buildModel(doc, view);
+		const derived = model.columns.find((candidate) => candidate.computed);
+		assert.ok(derived, 'there is a derived column');
+		return { model, derived };
+	}
+
+	test('are computed per row and come after the file’s own columns', () => {
+		const doc = parseCsv(SHOP);
+		const { model, derived } = column(doc, withDerived('[price] * [quantity]'));
+		assert.equal(derived.index, 3);
+		assert.deepEqual(
+			model.visible.map((row) => model.values.text(row, derived)),
+			['10', '12', ''],
+		);
+	});
+
+	test('and nothing about them reaches the document', () => {
+		const doc = parseCsv(SHOP);
+		buildModel(doc, withDerived('[price] * [quantity]'));
+		assert.equal(serializeCsv(doc), SHOP);
+		assert.equal(columnCount(doc), 3);
+	});
+
+	test('take their type from what they compute', () => {
+		const doc = parseCsv(SHOP);
+		assert.equal(column(doc, withDerived('[price] * [quantity]')).derived.type, 'number');
+		assert.equal(column(doc, withDerived('upper([item])')).derived.type, 'text');
+	});
+
+	test('sort by their computed value, in that type’s order', () => {
+		const doc = parseCsv(SHOP);
+		// 10, 12, blank — a text sort would put 10 after 12, and the blank row sinks.
+		assert.deepEqual(buildModel(doc, withDerived('[price] * [quantity]')).visible, [1, 2, 3]);
+		const view = withDerived('[price] * [quantity]');
+		view.sort = [{ column: 3, descending: true }];
+		assert.deepEqual(buildModel(doc, view).visible, [2, 1, 3]);
+	});
+
+	test('filter and search on their computed value too', () => {
+		const doc = parseCsv(SHOP);
+		const filtered = withDerived('upper([item])');
+		filtered.filters = { '=d1': 'BOO' };
+		assert.deepEqual(buildModel(doc, filtered).visible, [2]);
+
+		const searched = withDerived('upper([item])');
+		searched.search = 'PEN';
+		assert.deepEqual(buildModel(doc, searched).visible, [1]);
+	});
+
+	test('a formula that does not parse is one error, on the column', () => {
+		const doc = parseCsv(SHOP);
+		const { model, derived } = column(doc, withDerived('[price] *'));
+		assert.match(derived.computed?.error ?? '', /stops before/);
+		assert.equal(model.values.text(1, derived), CELL_ERROR);
+		assert.match(model.values.problem(1, derived) ?? '', /stops before/);
+	});
+
+	test('a formula that fails on one row fails only there', () => {
+		const doc = parseCsv(SHOP);
+		const { model, derived } = column(doc, withDerived('[item] * 2'));
+		assert.equal(derived.computed?.error, null);
+		assert.equal(model.values.text(1, derived), CELL_ERROR);
+		assert.match(model.values.problem(1, derived) ?? '', /not a number/);
+	});
+
+	test('one derived column can use another', () => {
+		const doc = parseCsv(SHOP);
+		const view = state({
+			derived: [
+				{ id: 'a', name: 'total', formula: '[price] * [quantity]' },
+				{ id: 'b', name: 'with tax', formula: 'round([total] * 1.2, 2)' },
+			],
+		});
+		const model = buildModel(doc, view);
+		const tax = model.columns[4];
+		assert.ok(tax);
+		assert.equal(model.values.text(1, tax), '12');
+	});
+
+	test('a formula that refers to itself is an error and not a hang', () => {
+		const doc = parseCsv(SHOP);
+		const { model, derived } = column(doc, withDerived('[loop] + 1', 'loop'));
+		assert.equal(model.values.text(1, derived), CELL_ERROR);
+		assert.match(model.values.problem(1, derived) ?? '', /computed from itself/);
+	});
+
+	test('a formula naming a column that is not there says so', () => {
+		const doc = parseCsv(SHOP);
+		const { model, derived } = column(doc, withDerived('[colour]'));
+		assert.equal(model.values.text(1, derived), CELL_ERROR);
+		assert.match(model.values.problem(1, derived) ?? '', /no column called/);
 	});
 });
 

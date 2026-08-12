@@ -31,7 +31,7 @@ export class RichCsvSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Remember sorting and filters')
 			.setDesc(
-				'Per file, in this plugin’s own data — never in the CSV. Turn it off and every file opens unsorted and unfiltered.',
+				'Per file, in this plugin’s own data — never in the CSV. Derived columns live here too, which is why they cost the file nothing. Turn it off and every file opens unsorted and unfiltered.',
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.rememberViewState).onChange(async (value) => {
@@ -79,7 +79,9 @@ export class RichCsvSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Reset all remembered view state')
-			.setDesc('Forgets the sorting, filters, pinning, column widths and column types of every file.')
+			.setDesc(
+				'Forgets the sorting, filters, pinning, column widths, column types and derived columns of every file.',
+			)
 			.addButton((button) =>
 				button
 					.setButtonText('Forget')

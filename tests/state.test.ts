@@ -65,6 +65,26 @@ describe('parseViewState', () => {
 		assert.deepEqual(parseViewState({ types: { a: 'number', b: 'colour' } }).types, { a: 'number' });
 	});
 
+	test('a derived column needs an id, a name and a formula', () => {
+		const raw = {
+			derived: [
+				{ id: 'a', name: 'total', formula: '[price] * 2' },
+				{ id: 'b', name: 'no formula' },
+				{ name: 'no id', formula: '1' },
+				{ id: 'a', name: 'same id twice', formula: '1' },
+			],
+		};
+		assert.deepEqual(parseViewState(raw).derived, [{ id: 'a', name: 'total', formula: '[price] * 2' }]);
+	});
+
+	test('a formula that no longer parses is kept, not dropped', () => {
+		// It shows its error and can be repaired. Dropping it would take the column
+		// and the work in it away without saying so.
+		assert.deepEqual(parseViewState({ derived: [{ id: 'a', name: 'x', formula: '[price] *' }] }).derived, [
+			{ id: 'a', name: 'x', formula: '[price] *' },
+		]);
+	});
+
 	test('widths are clamped to something usable', () => {
 		const state = parseViewState({ widths: { a: 5, b: 5000, c: 200 } });
 		assert.equal(state.widths['a'], MIN_COLUMN_WIDTH);
@@ -88,6 +108,10 @@ describe('what is kept and what is not', () => {
 	test('a state that says nothing is recognised as saying nothing', () => {
 		assert.equal(isDefaultState(toStored(emptyViewState())), true);
 		assert.equal(isDefaultState(toStored({ ...emptyViewState(), pinned: 1 })), false);
+		assert.equal(
+			isDefaultState(toStored({ ...emptyViewState(), derived: [{ id: 'a', name: 'x', formula: '1' }] })),
+			false,
+		);
 		// Not stored, so it cannot make a state worth storing.
 		assert.equal(isDefaultState(toStored({ ...emptyViewState(), search: 'x' })), true);
 	});

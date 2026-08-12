@@ -1,12 +1,14 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
+import { FUNCTIONS, formulaError } from './table/formula.ts';
+
 /**
- * The two dialogs a table needs: "are you sure" before something irreversible,
- * and "what should it be called" for a header.
+ * The dialogs a table needs: "are you sure" before something irreversible,
+ * "what should it be called" for a header, and the formula editor.
  *
- * Both resolve rather than call back, because every caller is already in an
- * async handler and a promise keeps the operation in one place instead of
+ * All of them resolve rather than call back, because every caller is already in
+ * an async handler and a promise keeps the operation in one place instead of
  * splitting it across a continuation.
  */
 
@@ -129,5 +131,163 @@ class PromptModal extends Modal {
 	override onClose(): void {
 		this.contentEl.empty();
 		this.resolve(this.submitted ? this.value : null);
+	}
+}
+
+export interface FormulaDraft {
+	name: string;
+	formula: string;
+}
+
+interface FormulaOptions extends FormulaDraft {
+	title: string;
+	cta: string;
+	/** The column names the formula can refer to, listed so they need not be remembered. */
+	columns: string[];
+}
+
+/** Resolves with the name and formula, or null when the dialog was dismissed. */
+export function formulaPrompt(app: App, options: FormulaOptions): Promise<FormulaDraft | null> {
+	return new Promise((resolve) => {
+		new FormulaModal(app, options, resolve).open();
+	});
+}
+
+/**
+ * The formula editor.
+ *
+ * It checks as you type and refuses to close on something that does not parse,
+ * which is the one place this plugin is willing to be obstructive: a column
+ * saved with a broken formula is a column of `#error` in every row, and the
+ * dialog already knows what is wrong with it.
+ *
+ * What it cannot check is whether the column names exist — the dialog has the
+ * names but a formula may be typed against a file that is about to change — so
+ * those are listed instead, and a name that turns out to be wrong shows up as an
+ * error in the cells rather than here.
+ */
+class FormulaModal extends Modal {
+	private readonly options: FormulaOptions;
+	private readonly resolve: (value: FormulaDraft | null) => void;
+	private draft: FormulaDraft;
+	private submitted = false;
+	private errorEl: HTMLElement | null = null;
+
+	constructor(app: App, options: FormulaOptions, resolve: (value: FormulaDraft | null) => void) {
+		super(app);
+		this.options = options;
+		this.resolve = resolve;
+		this.draft = { name: options.name, formula: options.formula };
+	}
+
+	override onOpen(): void {
+		this.titleEl.setText(this.options.title);
+		this.contentEl.addClass('rich-csv-formula-modal');
+
+		new Setting(this.contentEl).setName('Column name').addText((text) => {
+			text.setValue(this.draft.name).onChange((value) => {
+				this.draft.name = value;
+			});
+			text.inputEl.focus();
+			text.inputEl.select();
+		});
+
+		const formula = new Setting(this.contentEl)
+			.setName('Formula')
+			.setDesc('Columns go in brackets. Nothing here is ever written to the CSV.')
+			.addTextArea((area) => {
+				area.setValue(this.draft.formula).onChange((value) => {
+					this.draft.formula = value;
+					this.showError();
+				});
+				area.inputEl.rows = 3;
+				area.inputEl.spellcheck = false;
+				area.inputEl.addClass('rich-csv-formula-input');
+				area.inputEl.addEventListener('keydown', (event) => {
+					// Enter submits, as everywhere else here; a formula long enough to
+					// want a line break in it can still have one with Shift.
+					if (event.key !== 'Enter' || event.shiftKey) return;
+					event.preventDefault();
+					this.submit();
+				});
+			});
+		formula.controlEl.addClass('rich-csv-formula-control');
+
+		this.errorEl = this.contentEl.createDiv({ cls: 'rich-csv-formula-error' });
+		this.showError();
+
+		this.reference();
+
+		new Setting(this.contentEl)
+			.addButton((button) =>
+				button.setButtonText('Cancel').onClick(() => {
+					this.close();
+				}),
+			)
+			.addButton((button) =>
+				button
+					.setButtonText(this.options.cta)
+					.setCta()
+					.onClick(() => this.submit()),
+			);
+	}
+
+	/** The two things nobody remembers: what the columns are called, and what the functions are. */
+	private reference(): void {
+		const details = this.contentEl.createEl('details', { cls: 'rich-csv-formula-help' });
+		details.createEl('summary', { text: 'Columns and functions' });
+
+		const columns = details.createDiv({ cls: 'rich-csv-formula-columns' });
+		columns.createEl('p', {
+			cls: 'setting-item-description',
+			text: this.options.columns.length > 0 ? 'Click a column to insert it.' : 'This file has no named columns yet.',
+		});
+		for (const name of this.options.columns) {
+			const chip = columns.createEl('button', { cls: 'rich-csv-formula-chip', text: `[${name}]` });
+			chip.addEventListener('click', (event) => {
+				event.preventDefault();
+				this.insert(`[${name}]`);
+			});
+		}
+
+		const list = details.createEl('ul', { cls: 'rich-csv-formula-functions' });
+		for (const spec of Object.values(FUNCTIONS)) {
+			const item = list.createEl('li');
+			item.createEl('code', { text: spec.signature });
+			item.createSpan({ text: ` ${spec.summary}` });
+		}
+	}
+
+	private insert(text: string): void {
+		const input = this.contentEl.querySelector<HTMLTextAreaElement>('.rich-csv-formula-input');
+		if (!input) return;
+		const at = input.selectionStart ?? input.value.length;
+		input.value = `${input.value.slice(0, at)}${text}${input.value.slice(input.selectionEnd ?? at)}`;
+		this.draft.formula = input.value;
+		input.focus();
+		input.setSelectionRange(at + text.length, at + text.length);
+		this.showError();
+	}
+
+	private showError(): void {
+		const error = this.errorEl;
+		if (!error) return;
+		const message = this.draft.formula.trim() === '' ? null : formulaError(this.draft.formula);
+		error.setText(message ?? '');
+		error.toggleClass('is-visible', message !== null);
+	}
+
+	private submit(): void {
+		if (formulaError(this.draft.formula) !== null) {
+			this.showError();
+			return;
+		}
+		this.submitted = true;
+		this.close();
+	}
+
+	override onClose(): void {
+		this.contentEl.empty();
+		this.resolve(this.submitted ? this.draft : null);
 	}
 }

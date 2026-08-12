@@ -88,6 +88,11 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
   On a phone one tap opens the cell.
 - **Rows and columns.** Insert, duplicate, delete, rename a header, move a column left or
   right — from the right-click menu on a row number or a column header.
+- **Derived columns.** A column computed from the others — `[price] * [quantity]`,
+  `if([status] = "done", "✓", "")`, `days([ordered], [shipped])` — shown after the file's own
+  columns, sorted and filtered like any other, and **never written to the CSV**. The formula
+  lives with the sort and the filters in the plugin's own data, so the file keeps exactly the
+  columns it had. Read-only, for the same reason: there is no cell there to type into.
 - **Undo** inside the view, `Cmd`/`Ctrl+Z`, back to how the file was when you opened it.
 - **Frozen header and pinned columns.** The header row and the first *n* columns stay put
   while the rest scrolls sideways.
@@ -104,8 +109,10 @@ row menu is a long press.
 
 ## What it deliberately does not do
 
-- **No formulas, no charts, no queries.** This is a table, not a spreadsheet. csvzall does
-  SQL over CSV if that is what you want.
+- **No formulas in the file, no charts, no queries.** A cell holding `=A2*B2` is a cell every
+  other reader of that CSV misreads, so nothing computed is ever written. Derived columns are
+  the other side of that line: computed for the view, kept in the plugin's data, invisible to
+  the file. Charts and SQL over CSV are a different tool; csvzall does both.
 - **No `.csv` in Bases.** Bases enumerates files and only files; a CSV-backed Bases view is
   not a thing that can be built, and the request for one has been declined on principle.
   Obsidian's own answer to a table is its CSV importer: one note per row, then a `.base`
@@ -121,7 +128,7 @@ Settings → Community plugins → Rich CSV.
 | Setting | Meaning |
 | --- | --- |
 | Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
-| Remember sorting and filters | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
+| Remember sorting and filters | Sort, filters, pinned columns, column widths, type overrides and derived columns, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
 | Confirm before deleting | Ask before a row or a column goes. On by default; undo works either way |
 | Default column width | Pixels, for columns you have not resized. Drag a column's right edge to change one, double-click that edge to reset it |
 | Follow the file's quoting style | When a file quotes every field, quote new values too. On by default; off means quoting only where the format requires it |
@@ -139,6 +146,7 @@ Two commands, both in the palette:
 | --- | --- |
 | [docs/csv-format.md](docs/csv-format.md) | What counts as a number, a date, a delimiter — and exactly what round-tripping guarantees |
 | [docs/decisions.md](docs/decisions.md) | The choices that shaped the plugin, newest first |
+| [docs/formulas.md](docs/formulas.md) | Derived columns: what a formula can say, and what happens to a blank |
 | [docs/dev-workflow.md](docs/dev-workflow.md) | Building, running and releasing it |
 | [docs/roadmap.md](docs/roadmap.md) | What could come next, and what deliberately will not |
 

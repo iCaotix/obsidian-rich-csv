@@ -10,6 +10,39 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — A derived column is view state, like the sort
+
+The roadmap said no formulas. What it was refusing is a formula *in the file*: a
+cell holding `=A2*B2` is a cell whose value every other reader of that CSV either
+misreads or cannot see at all. That is still refused.
+
+A derived column is the other side of the same line. The formula lives in the
+plugin's `data.json` beside the sort and the filters, the column is computed for
+display, and the CSV keeps exactly the columns it had — `git diff` is empty, and
+a script reading the file finds nothing new in it. It is the sorting argument
+applied to a column instead of to a row order, and it is allowed for the same
+reason: nothing is written.
+
+Which makes the rules fall out rather than need choosing. The column is read-only
+— there is no cell to type into, and an editor that accepted a value and threw it
+away on the next render would be a lie. It is never one of the columns "write
+order to file" writes, because that reorders rows and does not touch columns. And
+it cannot be a formula language with a `today()` in it: a table that changes when
+you look at it cannot be cached per render, and caching is what makes a filter
+over ten thousand computed rows possible at all.
+
+The evaluator is a hand-written parser over a fixed function table — no `eval`,
+no `new Function`. Not only for the usual reason: an expression that can only
+name columns *in its own row* is an expression that cannot accidentally become a
+query over the file, which is what would turn this into the spreadsheet the
+plugin is not.
+
+Errors are per row and stay there. A formula that does not parse is one message
+on the column; a formula that meets `ask us` in the price column of row 40 is one
+`#error` in row 40, with the reason in its tooltip, and correct answers
+everywhere else. Blank propagates instead: a row with an empty cell computes to
+empty rather than to a number arrived at by inventing the missing value.
+
 ## 2026-08-12 — The sort is a chain, and it follows its columns
 
 `ViewState.sort` is a list of columns, most significant first, rather than one

@@ -158,6 +158,11 @@ export class RichCsvView extends TextFileView implements GridHost {
 		this.registerShortcuts();
 	}
 
+	/** Obsidian's own hook for "this pane is a different size now". */
+	override onResize(): void {
+		this.grid?.onResize();
+	}
+
 	override async onClose(): Promise<void> {
 		this.grid?.destroy();
 		this.grid = null;

@@ -85,7 +85,8 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
   setting. Neither goes anywhere near your data.
 - **Edit cells** by double-clicking, or by typing on a selected one. Arrow keys move, `Enter`
   commits and drops down, `Tab` commits and moves right, `Escape` reverts, `Delete` clears.
-  On a phone one tap opens the cell.
+  On a phone one tap opens the cell in a dialog — an editor inside the table cannot survive
+  the software keyboard, which shrinks this view to a couple of hundred pixels while it is up.
 - **Rows and columns.** Insert, duplicate, delete, rename a header, move a column left or
   right — from the right-click menu on a row number or a column header.
 - **Derived columns.** A column computed from the others — `[price] * [quantity]`,
@@ -109,8 +110,8 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 All of it works on a phone, with taller rows and one tap to edit. Columns resize by dragging
 the grip at the right-hand end of a header — a thumb-sized strip rather than the desktop's
 7-pixel sliver, which is why a press that does not travel is handed back as a plain tap on the
-header and sorts. The column menu is a button in the header instead of a right-click, and the
-row menu is a long press.
+header and sorts. The column menu is a button in the header instead of a right-click, the row
+menu is a long press, and editing goes through a dialog for the reason above.
 
 ## What it deliberately does not do
 

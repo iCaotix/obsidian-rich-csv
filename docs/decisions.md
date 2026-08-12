@@ -91,20 +91,44 @@ appearance could never break a tie the first one did not.
 Old data is still read: a `sort` that is one object rather than a list is the
 0.1.x shape, and files somebody had sorted stay sorted across the upgrade.
 
+## 2026-08-12 — On a phone, a cell is edited in a dialog
+
+Tapping a cell on Android moved the view up and cleared the edit. The first fix
+was a scroll-handler guard, described below, and it was a real bug but not this
+one. What is actually happening is visible in the layout: with the software
+keyboard up, **this view's whole box shrinks to a couple of hundred pixels** —
+about what is left after subtracting the keyboard's height from the screen
+twice. The toolbar and the status bar take all of that between them, the table
+area collapses to zero, and the cell being edited is not scrolled off screen but
+gone, with the editor inside it.
+
+No amount of CSS inside a box that is not there can fix that. So on mobile the
+in-cell editor is not used at all: a tap opens a modal holding that one cell. A
+modal is the one text box on mobile Obsidian laid out against the *app* rather
+than against a view, which is why every dialog the app itself puts up works with
+the keyboard. Whatever the layout does underneath it now happens out of sight,
+and is over by the time the dialog closes.
+
+The desktop keeps the in-cell editor. There is no keyboard to make room for
+there, and typing straight into the grid is the whole feel of a spreadsheet.
+
+What is left of the box still matters for the search and filter boxes, which are
+inputs inside this view and cannot become dialogs without losing the point of
+them, so the table area has a floor of 96px on mobile and the status bar is what
+gets clipped instead.
+
 ## 2026-08-12 — An open editor outranks the row window
 
-The virtualised body rebuilds itself on every scroll, and that is what made the
-table unusable on a phone: opening the software keyboard shrinks the viewport,
-the browser scrolls the focused element into view, and the scroll handler emptied
-the tbody and took the textarea with it. Tapping a cell moved the table and
-cleared the edit in one motion.
+The virtualised body rebuilds itself on every scroll, which is one way an
+in-progress edit can be thrown away: a scroll empties the tbody and takes the
+textarea with it. So while a cell is being edited, a scroll no longer re-renders.
+The rows on screen stay the rows on screen — they are still the right ones, since
+the overscan covers more than a screenful of movement — and the body catches up
+the moment the edit ends.
 
-So while a cell is being edited, a scroll no longer re-renders. The rows on
-screen stay the rows on screen — they are still the right ones, since the
-overscan covers more than a keyboard's worth of movement — and the body catches
-up the moment the edit ends. It costs a stale window in the one case where
-somebody scrolls a long way with an editor open, which is not a thing anybody
-does on purpose.
+The same window is now recomputed when the pane is resized, which nothing did
+before: making a pane taller left blank space under the last rendered row until
+something scrolled.
 
 The mobile gestures that were missing follow from the same place: a right-click
 is not available, so the column menu is a button in the header and the row menu

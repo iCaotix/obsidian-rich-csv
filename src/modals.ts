@@ -134,6 +134,94 @@ class PromptModal extends Modal {
 	}
 }
 
+interface CellOptions {
+	/** The column's name, which is what the cell is about. */
+	title: string;
+	/** "Row 7", so it is clear which cell this is when the table is out of sight. */
+	where: string;
+	value: string;
+}
+
+/** Resolves with the new text, or null when the dialog was dismissed. */
+export function editCell(app: App, options: CellOptions): Promise<string | null> {
+	return new Promise((resolve) => {
+		new CellModal(app, options, resolve).open();
+	});
+}
+
+/**
+ * Editing one cell, in a dialog.
+ *
+ * This exists for phones, and for one reason: focusing a text box *inside* the
+ * table makes the software keyboard appear, and the view's box collapses to a
+ * couple of hundred pixels while it is up — the table disappears and the edit
+ * goes with it. A modal is the one thing on mobile Obsidian that is laid out
+ * against the app rather than against our view, so the keyboard has nothing of
+ * ours to squeeze. The desktop keeps the in-cell editor, where there is no
+ * keyboard to make room for.
+ */
+class CellModal extends Modal {
+	private readonly options: CellOptions;
+	private readonly resolve: (value: string | null) => void;
+	private value: string;
+	private submitted = false;
+
+	constructor(app: App, options: CellOptions, resolve: (value: string | null) => void) {
+		super(app);
+		this.options = options;
+		this.resolve = resolve;
+		this.value = options.value;
+	}
+
+	override onOpen(): void {
+		this.titleEl.setText(this.options.title);
+		this.contentEl.addClass('rich-csv-cell-modal');
+		this.contentEl.createDiv({ cls: 'setting-item-description', text: this.options.where });
+
+		const area = this.contentEl.createEl('textarea', {
+			cls: 'rich-csv-cell-input',
+			attr: { rows: '3', spellcheck: 'false', enterkeyhint: 'done' },
+		});
+		area.value = this.value;
+		area.addEventListener('input', () => {
+			this.value = area.value;
+		});
+		area.addEventListener('keydown', (event) => {
+			// The same rule as the table: Enter commits, Shift+Enter is a newline.
+			// A phone's keyboard has no Shift+Enter, which is why the button below
+			// says "Save" rather than relying on the key.
+			if (event.key !== 'Enter' || event.shiftKey) return;
+			event.preventDefault();
+			this.submit();
+		});
+		area.focus();
+		area.setSelectionRange(area.value.length, area.value.length);
+
+		new Setting(this.contentEl)
+			.addButton((button) =>
+				button.setButtonText('Cancel').onClick(() => {
+					this.close();
+				}),
+			)
+			.addButton((button) =>
+				button
+					.setButtonText('Save')
+					.setCta()
+					.onClick(() => this.submit()),
+			);
+	}
+
+	private submit(): void {
+		this.submitted = true;
+		this.close();
+	}
+
+	override onClose(): void {
+		this.contentEl.empty();
+		this.resolve(this.submitted ? this.value : null);
+	}
+}
+
 export interface FormulaDraft {
 	name: string;
 	formula: string;

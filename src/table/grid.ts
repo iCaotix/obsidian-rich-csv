@@ -17,7 +17,7 @@ import {
 } from '../csv/model.ts';
 import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
-import { confirm, formulaPrompt, prompt } from '../modals.ts';
+import { confirm, editCell, formulaPrompt, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
 import type { Summary } from './summary.ts';
@@ -547,6 +547,20 @@ export class TableGrid {
 	 * and catches up the moment the edit ends.
 	 */
 	private onScroll(): void {
+		this.refreshWindow();
+	}
+
+	/**
+	 * The pane changed size, so the window of rows that fills it is the wrong
+	 * size too. Nothing recomputed it before: making a pane taller left blank
+	 * space under the last rendered row until something scrolled — and on a
+	 * phone, the keyboard opening and closing is a resize.
+	 */
+	onResize(): void {
+		this.refreshWindow();
+	}
+
+	private refreshWindow(): void {
 		if (this.editing) {
 			this.bodyStale = true;
 			return;
@@ -1079,6 +1093,14 @@ export class TableGrid {
 			return;
 		}
 
+		// On a phone the edit happens in a dialog rather than in the cell. See
+		// `editInDialog`: an input focused inside this view brings up the software
+		// keyboard, and the view's box collapses while it is up.
+		if (Platform.isMobile) {
+			void this.editInDialog(row, column, initial);
+			return;
+		}
+
 		this.commitEdit();
 		this.setActive(row, column, false);
 
@@ -1116,6 +1138,37 @@ export class TableGrid {
 		input.addEventListener('input', grow);
 		input.addEventListener('keydown', (event) => this.onEditorKey(event, row, column));
 		input.addEventListener('blur', () => this.commitEdit());
+	}
+
+	/**
+	 * The mobile cell editor.
+	 *
+	 * The in-cell textarea cannot be used on a phone. Focusing it opens the
+	 * software keyboard, and while that keyboard is up this view's box shrinks to
+	 * a couple of hundred pixels — the table area collapses to nothing, so the
+	 * cell being edited, and the editor in it, are simply not on screen any more.
+	 * Not scrolled off: gone, with the toolbar and the status bar left sitting on
+	 * top of each other.
+	 *
+	 * A modal is the one text box on mobile Obsidian that is laid out against the
+	 * app rather than against a view, which is why every dialog the app itself
+	 * puts up works with the keyboard. So the phone gets a dialog holding one
+	 * cell, and whatever the layout does underneath it happens out of sight and
+	 * is over by the time the dialog closes.
+	 */
+	private async editInDialog(row: number, column: number, initial?: string): Promise<void> {
+		const doc = this.doc;
+		if (!doc) return;
+
+		this.setActive(row, column);
+		const target = this.model.columns.find((candidate) => candidate.index === column);
+		const value = await editCell(this.host.app, {
+			title: target?.name || `Column ${column + 1}`,
+			where: `Row ${row} in the file`,
+			value: initial ?? cellValue(doc, row, column),
+		});
+		if (value === null) return;
+		this.writeCell(row, column, value);
 	}
 
 	private onEditorKey(event: KeyboardEvent, row: number, column: number): void {

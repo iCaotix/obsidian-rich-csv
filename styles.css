@@ -527,6 +527,14 @@
 	margin-top: var(--size-4-4);
 }
 
+.rich-csv-cell-input {
+	width: 100%;
+	margin: var(--size-4-2) 0;
+	font-family: inherit;
+	font-size: var(--font-ui-medium);
+	resize: vertical;
+}
+
 .rich-csv-formula-control {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -630,6 +638,21 @@
 .rich-csv-header-more .svg-icon {
 	width: 14px;
 	height: 14px;
+}
+
+/*
+ * A floor under the table area, for the state described in decisions.md: with
+ * the software keyboard up, this view's box shrinks to a couple of hundred
+ * pixels, and the toolbar and the status bar between them take all of it —
+ * leaving no table at all.
+ *
+ * Editing does not go through that any more (it opens a dialog instead), but
+ * the search and filter boxes are still inputs inside this view, and typing
+ * into one with nothing left underneath is no way to search. The status bar is
+ * clipped instead, which is the right thing to lose.
+ */
+.is-mobile .rich-csv-scroll {
+	min-height: 96px;
 }
 
 .is-mobile .rich-csv-editor {

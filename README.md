@@ -9,15 +9,18 @@ maintained one that does everything except **sort and filter** — which is the 
 table is for. This is the third answer: the sorting, and the care with the bytes.
 
 ```
-┌──────────────────────────────────────────────────────┐
-│ Search…                          142 rows · 6 columns │
-├────┬──────────────┬──────────┬───────────┬───────────┤
-│  # │ title      ▲ │ status   │ year      │ type      │  ← click to sort
-│    │ [filter    ] │ [filter ]│ [filter  ]│ [filter  ]│  ← per column
-├────┼──────────────┼──────────┼───────────┼───────────┤
-│  1 │ …           │ 1 - Pen… │ 1954      │ Film      │
-│  2 │ …           │ 3 - Done │ 2011      │ Serie     │
-└────┴──────────────┴──────────┴───────────┴───────────┘
+┌─────────────────────────────────────────────────────────┐
+│ Search…                             ▽  +  ▥  ƒ(x)  Σ    │
+├────┬──────────────┬───────────┬───────────┬────────────┤
+│  # │ title      ▲ │ status    │ year      │ type       │  ← click to sort
+│    │ [filter    ] │ [filter  ]│ [filter  ]│ [filter   ]│  ← per column
+├────┼──────────────┼───────────┼───────────┼────────────┤
+│  1 │ …            │ 1 - Pen…  │ 1954      │ Film       │
+│  2 │ …            │ 3 - Done  │ 2011      │ Serie      │
+├────┼──────────────┼───────────┼───────────┼────────────┤
+│  Σ │              │ Unique  3 │ Min  1954 │            │  ← summaries
+└────┴──────────────┴───────────┴───────────┴────────────┘
+  142 rows · 6 columns · comma separated · sorted by title ↑
 ```
 
 Requires Obsidian 1.8.0 or later. Desktop and mobile.
@@ -108,11 +111,10 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Markdown tables both ways.** Turn the pipe table under your cursor into a `.csv` file,
   or copy a whole CSV back out as a pipe table.
 
-All of it works on a phone, with taller rows and one tap to edit. Columns resize by dragging
-the grip at the right-hand end of a header — a thumb-sized strip rather than the desktop's
-7-pixel sliver, which is why a press that does not travel is handed back as a plain tap on the
-header and sorts. The column menu is a button in the header instead of a right-click, the row
-menu is a long press, and editing goes through a dialog for the reason above.
+All of it works on a phone, with taller rows and one tap to edit. The column menu is a button
+in the header instead of a right-click, the row menu is a long press, columns resize by
+dragging the grip at the right-hand end of a header, and editing goes through a dialog for the
+reason above.
 
 ## What it deliberately does not do
 
@@ -153,7 +155,7 @@ Two commands, both in the palette:
 | --- | --- |
 | [docs/csv-format.md](docs/csv-format.md) | What counts as a number, a date, a delimiter — and exactly what round-tripping guarantees |
 | [docs/decisions.md](docs/decisions.md) | The choices that shaped the plugin, newest first |
-| [docs/formulas.md](docs/formulas.md) | Derived columns: what a formula can say, and what happens to a blank |
+| [docs/formulas.md](docs/formulas.md) | Derived columns: what a formula can say, what happens to a blank, and where the formulas are kept |
 | [docs/dev-workflow.md](docs/dev-workflow.md) | Building, running and releasing it |
 | [docs/roadmap.md](docs/roadmap.md) | What could come next, and what deliberately will not |
 
@@ -167,10 +169,9 @@ npm run build   # typecheck + production bundle
 npm run lint
 ```
 
-The parser, the serialiser, the type inference, the sort and filter pass, the formula
-evaluator, the summaries, the row and column operations and the markdown-table conversion have
-no Obsidian import between them. That is
-most of the plugin, and all of the part that can lose data, so it is all tested in plain
+Everything that can lose data — the parser, the serialiser, the type inference, the sort and
+filter pass, the formula evaluator, the summaries, the row and column operations, the stored
+state and the markdown-table conversion — has no Obsidian import in it and runs under plain
 Node. Edge cases in tests, appearance in the dev vault.
 
 ## Status

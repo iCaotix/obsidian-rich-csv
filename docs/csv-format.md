@@ -172,9 +172,8 @@ where. It appears in the toolbar while a sort is on, and it:
 - clears the sort afterwards, so the row numbers agree with the screen again;
 - does nothing at all — no write, no undo entry — if the file is already in that order.
 
-The order it writes is computed by `sortedOrder`, which must name every body row exactly once;
-`reorderRows` refuses anything else. That refusal is what stops a partial order from being a
-silent delete, and it is tested from both sides.
+An order that does not name every body row exactly once is refused rather than applied, which
+is what stops a partial one from being a silent delete.
 
 ## 5. What is not in the file
 

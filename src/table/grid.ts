@@ -275,7 +275,7 @@ export class TableGrid {
 
 		this.statusEl = this.root.createDiv({ cls: 'rich-csv-status' });
 
-		component.registerDomEvent(this.scrollEl, 'scroll', () => this.onScroll());
+		component.registerDomEvent(this.scrollEl, 'scroll', () => this.refreshWindow());
 		component.registerDomEvent(this.scrollEl, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event));
 
 		this.delegateHead();
@@ -562,32 +562,21 @@ export class TableGrid {
 	// ------------------------------------------------------------------ body
 
 	/**
-	 * A scroll normally means a new window of rows. While a cell is being edited
-	 * it means nothing of the sort.
-	 *
-	 * On a phone, opening the software keyboard shrinks the viewport and scrolls
-	 * the focused element into view — a scroll event, arriving a frame after the
-	 * edit began. Rebuilding the body on it emptied the tbody, took the textarea
-	 * with it, and the keyboard closed again over a cell that had reverted to
-	 * text: tapping a cell moved the table and cleared the edit. So an open editor
-	 * outranks the row window. The body keeps the rows it has — they are still the
-	 * right rows, the scroll moved by less than the overscan in every real case —
-	 * and catches up the moment the edit ends.
-	 */
-	private onScroll(): void {
-		this.refreshWindow();
-	}
-
-	/**
-	 * The pane changed size, so the window of rows that fills it is the wrong
-	 * size too. Nothing recomputed it before: making a pane taller left blank
-	 * space under the last rendered row until something scrolled — and on a
-	 * phone, the keyboard opening and closing is a resize.
+	 * The window of rows that fills the viewport, recomputed after a scroll or a
+	 * resize. Without the resize half, making a pane taller leaves blank space
+	 * under the last rendered row until something scrolls.
 	 */
 	onResize(): void {
 		this.refreshWindow();
 	}
 
+	/**
+	 * An open editor outranks the row window. Rebuilding the body empties the
+	 * tbody and takes the textarea with it, so a scroll arriving mid-edit is
+	 * deferred instead: the rows on screen are still the right ones, since the
+	 * overscan covers more than a screenful of movement, and the body catches up
+	 * the moment the edit ends.
+	 */
 	private refreshWindow(): void {
 		if (this.editing) {
 			this.bodyStale = true;
@@ -1248,7 +1237,7 @@ export class TableGrid {
 		this.catchUp();
 	}
 
-	/** Pays back whatever `onScroll` let the edit postpone. */
+	/** Pays back whatever `refreshWindow` let the edit postpone. */
 	private catchUp(): void {
 		if (this.bodyStale) this.renderBody();
 	}

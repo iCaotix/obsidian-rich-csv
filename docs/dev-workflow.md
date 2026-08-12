@@ -193,6 +193,6 @@ adding an entry to `community-plugins.json`, and the repo it points at must be
 the GitHub mirror. The checks worth passing first are the ones
 `eslint-plugin-obsidianmd` already runs in `npm run lint`.
 
-Two warnings there are known and deliberate: `setWarning` and `display()` are
-deprecated in favour of APIs that arrived in 1.13, and `manifest.json` says
-1.8.0. They go away when the minimum version does.
+The warnings it prints are known and deliberate: `setWarning`, `display()` and
+the declarative settings API it asks for all arrived in 1.13, and
+`manifest.json` says 1.8.0. They go away when the minimum version does.

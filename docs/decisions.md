@@ -166,9 +166,8 @@ The rows on screen stay the rows on screen — they are still the right ones, si
 the overscan covers more than a screenful of movement — and the body catches up
 the moment the edit ends.
 
-The same window is now recomputed when the pane is resized, which nothing did
-before: making a pane taller left blank space under the last rendered row until
-something scrolled.
+The same window is recomputed when the pane is resized, or making a pane taller
+leaves blank space under the last rendered row until something scrolls.
 
 The mobile gestures that were missing follow from the same place: a right-click
 is not available, so the column menu is a button in the header and the row menu

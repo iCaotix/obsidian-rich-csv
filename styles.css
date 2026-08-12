@@ -425,8 +425,8 @@
 }
 
 /* Layered rather than assigned — see the note above `.rich-csv-header:hover`.
-   This is the one that was reported: a summary cell went see-through under the
-   pointer and the rows underneath read straight through the totals. */
+   A summary cell is sticky, so a translucent background here lets the rows
+   travelling underneath read straight through the totals. */
 .rich-csv-table tfoot th:hover {
 	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
 }

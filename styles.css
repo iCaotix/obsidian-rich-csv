@@ -549,9 +549,38 @@
 	margin-top: var(--size-4-4);
 }
 
+/*
+ * The cell dialog's buttons sit above its text box, not below it. This dialog
+ * only ever opens on a phone, and the software keyboard covers the bottom of the
+ * screen: a Save button under the textarea is a Save button under the keyboard.
+ * Sticky, so a long value scrolling inside the dialog does not carry them off.
+ */
+.rich-csv-cell-actions {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-2-3);
+	background-color: var(--background-primary);
+}
+
+/* Between the two buttons: which cell this is, in the space they are not using. */
+.rich-csv-cell-where {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .rich-csv-cell-input {
 	width: 100%;
-	margin: var(--size-4-2) 0;
+	margin-bottom: var(--size-4-2);
 	font-family: inherit;
 	font-size: var(--font-ui-medium);
 	resize: vertical;
@@ -672,9 +701,18 @@
  * the search and filter boxes are still inputs inside this view, and typing
  * into one with nothing left underneath is no way to search. The status bar is
  * clipped instead, which is the right thing to lose.
+ *
+ * Counted in rows, and the header is inside this box: the floor has to cover the
+ * header *and* leave room for rows under it, or the filter row lands on an empty
+ * table and the filter shows you nothing being filtered. One more row of floor
+ * when the filter row is showing, because that is one more row of header.
  */
 .is-mobile .rich-csv-scroll {
-	min-height: 96px;
+	min-height: calc(var(--rich-csv-row-height) * 5);
+}
+
+.is-mobile .rich-csv.has-filter-row .rich-csv-scroll {
+	min-height: calc(var(--rich-csv-row-height) * 6);
 }
 
 .is-mobile .rich-csv-editor {

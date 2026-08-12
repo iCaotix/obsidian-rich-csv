@@ -145,10 +145,17 @@ and is over by the time the dialog closes.
 The desktop keeps the in-cell editor. There is no keyboard to make room for
 there, and typing straight into the grid is the whole feel of a spreadsheet.
 
+The same keyboard is why that dialog's buttons are **above** its text box, where
+no other dialog here puts them. It covers the bottom of the screen, and a Save
+button under the textarea is a Save button under the keyboard.
+
 What is left of the box still matters for the search and filter boxes, which are
 inputs inside this view and cannot become dialogs without losing the point of
-them, so the table area has a floor of 96px on mobile and the status bar is what
-gets clipped instead.
+them. So the table area has a floor, counted in rows rather than in pixels,
+because the header is inside it: five rows, six when the filter row is showing.
+A floor that only covered the header left the filter row sitting on an empty
+table — a filter box showing nothing being filtered. The status bar is what gets
+clipped instead, which is the right thing to lose.
 
 ## 2026-08-12 — An open editor outranks the row window
 

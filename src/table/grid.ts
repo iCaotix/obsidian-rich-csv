@@ -158,6 +158,10 @@ export class TableGrid {
 	/** Rebuilds everything: the model, the columns, the visible window. */
 	render(): void {
 		this.model = this.doc ? buildModel(this.doc, this.state) : emptyModel();
+		// The header is one row taller with the filter row in it, which on a phone
+		// is a row's worth of the little space there is — styles.css gives the table
+		// area that much more floor to stand on.
+		this.root.toggleClass('has-filter-row', this.showFilters);
 		// A button that appears the moment there is something for it to do, and is
 		// absent the rest of the time, rather than a permanently greyed-out one.
 		this.writeSortEl.toggleClass('is-hidden', this.state.sort.length === 0 || this.host.readOnly);

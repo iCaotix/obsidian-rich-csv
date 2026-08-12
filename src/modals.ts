@@ -159,6 +159,12 @@ export function editCell(app: App, options: CellOptions): Promise<string | null>
  * against the app rather than against our view, so the keyboard has nothing of
  * ours to squeeze. The desktop keeps the in-cell editor, where there is no
  * keyboard to make room for.
+ *
+ * Which is also why **the buttons are above the text box** rather than under it,
+ * where every other dialog here puts them. The keyboard covers the bottom of the
+ * screen; a Save button below a textarea that is itself below the keyboard's top
+ * edge is a button nobody can reach. Above the box it is next to the title, in
+ * the part of the dialog the keyboard cannot reach.
  */
 class CellModal extends Modal {
 	private readonly options: CellOptions;
@@ -176,7 +182,13 @@ class CellModal extends Modal {
 	override onOpen(): void {
 		this.titleEl.setText(this.options.title);
 		this.contentEl.addClass('rich-csv-cell-modal');
-		this.contentEl.createDiv({ cls: 'setting-item-description', text: this.options.where });
+
+		const bar = this.contentEl.createDiv({ cls: 'rich-csv-cell-actions' });
+		const cancel = bar.createEl('button', { text: 'Cancel' });
+		cancel.addEventListener('click', () => this.close());
+		bar.createDiv({ cls: 'rich-csv-cell-where', text: this.options.where });
+		const save = bar.createEl('button', { cls: 'mod-cta', text: 'Save' });
+		save.addEventListener('click', () => this.submit());
 
 		const area = this.contentEl.createEl('textarea', {
 			cls: 'rich-csv-cell-input',
@@ -196,19 +208,6 @@ class CellModal extends Modal {
 		});
 		area.focus();
 		area.setSelectionRange(area.value.length, area.value.length);
-
-		new Setting(this.contentEl)
-			.addButton((button) =>
-				button.setButtonText('Cancel').onClick(() => {
-					this.close();
-				}),
-			)
-			.addButton((button) =>
-				button
-					.setButtonText('Save')
-					.setCta()
-					.onClick(() => this.submit()),
-			);
 	}
 
 	private submit(): void {

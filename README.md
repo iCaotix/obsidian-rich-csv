@@ -83,9 +83,10 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
   beside the sort. Every row is reordered, including any the filter is hiding — the button
   persists an ordering and never removes a row. The sort clears afterwards, because the file
   is now in that order.
-- **Filter** per column and **search** across all of them at once. The filters are remembered
-  per file; the search is not, because a search is a question you are asking now rather than a
-  setting. Neither goes anywhere near your data.
+- **Filter** per column and **search** across all of them at once. The filters are kept in the
+  `books.csv.formulas.json` beside the file, so they travel with it and can be read, synced and
+  diffed; the search is kept nowhere, because a search is a question you are asking now rather
+  than a setting. Neither goes anywhere near your data.
 - **Filter by more than a word.** A filter box that opens with a comparison is an expression:
   `> 80`, `< 2026-01-01`, `= done`, `!= done`, the range `10..20` — open at either end, `80..`
   and `..80` — `is empty`, `is not empty`, `!done` for "does not contain", and `/^a.*z$/` for a
@@ -143,7 +144,7 @@ Settings → Community plugins → Rich CSV.
 | Setting | Meaning |
 | --- | --- |
 | Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
-| Remember sorting and filters | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV. Formulas and summaries are not covered: those live beside the file and stay either way |
+| Remember sorting and layout | Sort, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV. Filters, formulas and summaries are not covered: those live beside the file and stay either way |
 | Confirm before deleting | Ask before a row or a column goes. On by default; undo works either way |
 | Default column width | Pixels, for columns you have not resized. Drag a column's right edge to change one, double-click that edge to reset it |
 | Follow the file's quoting style | When a file quotes every field, quote new values too. On by default; off means quoting only where the format requires it |

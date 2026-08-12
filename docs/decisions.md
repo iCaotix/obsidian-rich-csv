@@ -10,6 +10,42 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — The column filters move beside the file, with the formulas
+
+`books.csv.formulas.json` now holds the filters as well as the derived columns
+and the summaries. It is the same argument as the entry below, arrived at by the
+entry above: once a filter box is a place you can write `> 80 and < 120` in, what
+is in it is *work* — something written, worth keeping, worth having travel with
+the file when it is copied, synced or committed. A word typed into that box is
+still a lens, an expression is not, and no storage decision can tell the two
+apart while they share a box.
+
+Four things follow.
+
+The setting is no longer called **Remember sorting and filters**, because it no
+longer remembers filters. It is **Remember sorting and layout** — the sort, the
+pinning, the widths, the type overrides — and the reset button no longer claims
+to forget filters either. A companion file is a thing you made, sitting where you
+can see it; a setting about the plugin quietly keeping notes should not delete
+it, and that rule now covers one more thing.
+
+Writes are debounced. A formula arrives from a dialog, all at once; a filter is
+*typed*, and without a delay `> 80` is eight writes to a file in the vault —
+eight sync round trips and eight lines of git history for one thought. The last
+keystroke standing still for a moment is what reaches disk, with what is waiting
+flushed on unload, treated as newer than the file by any read that overtakes it,
+and moved or dropped with the CSV it belongs to when that is renamed or deleted.
+
+The migration costs nothing. `data.json` entries were already being read by the
+companion reader to lift out old formulas, and filters were stored under the same
+key with the same shape — so a `data.json` written by an earlier version carries
+its filters out to a companion file on that CSV's next open, and drops them.
+
+And the price, stated plainly: a table that has only ever been filtered now grows
+a second file next to it, and its filters arrive a moment after it opens rather
+than with it, because they come off disk. Both were already true of a table with
+a formula in it.
+
 ## 2026-08-12 — A filter is an expression only when it opens like one
 
 `> 80` in a filter box now means what it looks like, along with `10..20`,

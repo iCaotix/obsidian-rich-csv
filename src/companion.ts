@@ -5,7 +5,7 @@ import type { DerivedColumn } from './table/viewModel.ts';
 /**
  * The companion file: `books.csv` → `books.csv.formulas.json`, beside it.
  *
- * Everything else the plugin remembers about a file — the sort, the filters, the
+ * Everything else the plugin remembers about a file — the sort, the pinning, the
  * widths — is a lens you happen to be looking through, and lives in the plugin's
  * own `data.json`. A formula is not that. It is work: something written, worth
  * keeping, and worth taking with the file when the file is copied, synced to
@@ -21,9 +21,15 @@ import type { DerivedColumn } from './table/viewModel.ts';
  * and because a file that had both would otherwise keep half of itself in each
  * place.
  *
- * It exists only when there is something in it. The first formula creates it and
- * removing the last one deletes it, so a CSV that never had a formula never
- * grows a second file next to it.
+ * **And the column filters, since a filter box became a place you can write
+ * `> 80 and < 120` in.** A word typed into one is a lens; an expression is
+ * something worked out, and the difference between the two is not something a
+ * storage decision can keep straight. So they are all here, where they can be
+ * read, synced, diffed and copied along with the table they are about.
+ *
+ * It exists only when there is something in it. The first formula, summary or
+ * filter creates it and removing the last one deletes it, so a CSV nobody has
+ * done any of that to never grows a second file next to it.
  */
 
 export const COMPANION_SUFFIX = '.formulas.json';
@@ -37,10 +43,12 @@ export const COMPANION_FORMAT = 1;
 export interface Companion {
 	derived: DerivedColumn[];
 	summaries: Record<string, Summary>;
+	/** Per-column filter text, keyed by `columnKey` — a word or an expression. */
+	filters: Record<string, string>;
 }
 
 export function emptyCompanion(): Companion {
-	return { derived: [], summaries: {} };
+	return { derived: [], summaries: {}, filters: {} };
 }
 
 export function companionPath(csvPath: string): string {
@@ -49,11 +57,19 @@ export function companionPath(csvPath: string): string {
 
 /** True when there is nothing worth a file on disk — which is when it is deleted. */
 export function isEmptyCompanion(companion: Companion): boolean {
-	return companion.derived.length === 0 && Object.keys(companion.summaries).length === 0;
+	return (
+		companion.derived.length === 0 &&
+		Object.keys(companion.summaries).length === 0 &&
+		Object.keys(companion.filters).length === 0
+	);
 }
 
 export function companionOf(state: Companion): Companion {
-	return { derived: state.derived.map((column) => ({ ...column })), summaries: { ...state.summaries } };
+	return {
+		derived: state.derived.map((column) => ({ ...column })),
+		summaries: { ...state.summaries },
+		filters: { ...state.filters },
+	};
 }
 
 /**
@@ -98,6 +114,16 @@ export function readCompanion(raw: unknown): Companion {
 		}
 	}
 
+	if (isRecord(raw.filters)) {
+		for (const [key, value] of Object.entries(raw.filters)) {
+			// An empty box is not a filter, and storing one would mean a file on disk
+			// for a table nobody has filtered.
+			if (typeof value !== 'string' || value.trim() === '') continue;
+			if (Object.keys(companion.filters).length >= MAX_FILTERS) break;
+			companion.filters[key] = value.slice(0, MAX_FILTER);
+		}
+	}
+
 	return companion;
 }
 
@@ -105,6 +131,8 @@ export function readCompanion(raw: unknown): Companion {
 const MAX_DERIVED = 32;
 const MAX_NAME = 200;
 export const MAX_FORMULA = 2000;
+const MAX_FILTERS = 64;
+const MAX_FILTER = 500;
 
 /**
  * Indented, with a trailing newline: this file sits in a vault that is probably
@@ -112,11 +140,14 @@ export const MAX_FORMULA = 2000;
  * whole file.
  */
 export function serializeCompanion(companion: Companion): string {
+	// Filters last, so a file written before they lived here changes by a line
+	// added at the end rather than by a reshuffle of everything in it.
 	const body = {
 		plugin: COMPANION_PLUGIN,
 		format: COMPANION_FORMAT,
 		derived: companion.derived,
 		summaries: companion.summaries,
+		filters: companion.filters,
 	};
 	return `${JSON.stringify(body, null, '\t')}\n`;
 }

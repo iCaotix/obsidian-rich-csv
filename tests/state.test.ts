@@ -35,7 +35,7 @@ describe('parseData', () => {
 		assert.equal(data.files['a.csv']?.pinned, 2);
 	});
 
-	test('formulas and summaries in an old data.json are set aside for their file', () => {
+	test('formulas, summaries and filters in an old data.json are set aside for their file', () => {
 		// They used to live here. They are lifted out so the next open of that CSV
 		// writes them beside it, and are not stored under `files` any more.
 		const data = parseData({
@@ -44,6 +44,7 @@ describe('parseData', () => {
 					pinned: 1,
 					derived: [{ id: 'x', name: 'total', formula: '[price] * 2' }],
 					summaries: { price: 'sum' },
+					filters: { status: 'done' },
 				},
 				'b.csv': { pinned: 2 },
 			},
@@ -51,9 +52,18 @@ describe('parseData', () => {
 		assert.deepEqual(data.legacy['a.csv'], {
 			derived: [{ id: 'x', name: 'total', formula: '[price] * 2' }],
 			summaries: { price: 'sum' },
+			filters: { status: 'done' },
 		});
 		assert.equal('b.csv' in data.legacy, false);
 		assert.equal('derived' in (data.files['a.csv'] ?? {}), false);
+		assert.equal('filters' in (data.files['a.csv'] ?? {}), false);
+	});
+
+	test('a file with nothing but a filter is still carried out of data.json', () => {
+		// The commonest shape by far in a data.json written before filters moved:
+		// no formula, no summary, one filter box with a word in it.
+		const data = parseData({ files: { 'a.csv': { filters: { status: 'done' } } } });
+		assert.deepEqual(data.legacy['a.csv']?.filters, { status: 'done' });
 	});
 });
 
@@ -78,8 +88,8 @@ describe('parseViewState', () => {
 		]);
 	});
 
-	test('empty filters are dropped rather than stored', () => {
-		assert.deepEqual(parseViewState({ filters: { a: '', b: 'x', c: 7 } }).filters, { b: 'x' });
+	test('the filters are not stored here any more, whatever a file says', () => {
+		assert.equal('filters' in parseViewState({ filters: { a: 'x' } }), false);
 	});
 
 	test('only real column types survive', () => {

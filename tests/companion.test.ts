@@ -53,6 +53,11 @@ describe('parseCompanion', () => {
 		assert.deepEqual(parseCompanion(text).summaries, { a: 'sum' });
 	});
 
+	test('a filter is any text, but an empty box is not a filter', () => {
+		const text = JSON.stringify({ filters: { a: '> 80', b: '', c: '   ', d: 7 } });
+		assert.deepEqual(parseCompanion(text).filters, { a: '> 80' });
+	});
+
 	test('a file edited by hand, without the plugin’s own keys, still reads', () => {
 		assert.deepEqual(parseCompanion('{"derived":[{"id":"a","name":"x","formula":"1"}]}').derived, [
 			{ id: 'a', name: 'x', formula: '1' },
@@ -65,6 +70,7 @@ describe('serializeCompanion', () => {
 		const companion = {
 			derived: [{ id: 'a', name: 'total', formula: '[price] * [quantity]' }],
 			summaries: { total: 'sum' as const },
+			filters: { status: '= done or is empty' },
 		};
 		const text = serializeCompanion(companion);
 
@@ -80,11 +86,15 @@ describe('serializeCompanion', () => {
 describe('when the file should exist at all', () => {
 	test('nothing to say means no file', () => {
 		assert.equal(isEmptyCompanion(emptyCompanion()), true);
-		assert.equal(isEmptyCompanion({ derived: [], summaries: { a: 'sum' } }), false);
-		assert.equal(isEmptyCompanion({ derived: [{ id: 'a', name: 'x', formula: '1' }], summaries: {} }), false);
+		assert.equal(isEmptyCompanion({ derived: [], summaries: { a: 'sum' }, filters: {} }), false);
+		assert.equal(isEmptyCompanion({ derived: [], summaries: {}, filters: { a: '> 80' } }), false);
+		assert.equal(
+			isEmptyCompanion({ derived: [{ id: 'a', name: 'x', formula: '1' }], summaries: {}, filters: {} }),
+			false,
+		);
 	});
 
-	test('companionOf takes only the two parts that belong in it', () => {
+	test('companionOf takes only the three parts that belong in it', () => {
 		const state = {
 			...emptyViewState(),
 			search: 'urgent',
@@ -96,6 +106,7 @@ describe('when the file should exist at all', () => {
 		assert.deepEqual(companionOf(state), {
 			derived: [{ id: 'a', name: 'x', formula: '1' }],
 			summaries: { a: 'sum' },
+			filters: { a: 'x' },
 		});
 	});
 

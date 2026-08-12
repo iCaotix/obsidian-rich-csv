@@ -123,9 +123,9 @@ export class RichCsvView extends TextFileView implements GridHost {
 	}
 
 	/**
-	 * Puts the formulas and summaries into the state `viewStateFor` just handed
-	 * over. Reading a file cannot be done synchronously, so on the first open of a
-	 * path the table renders without them and gets them a moment later.
+	 * Puts the formulas, summaries and filters into the state `viewStateFor` just
+	 * handed over. Reading a file cannot be done synchronously, so on the first
+	 * open of a path the table renders without them and gets them a moment later.
 	 */
 	private applyCompanion(path: string): void {
 		const loaded = this.companion;
@@ -149,6 +149,10 @@ export class RichCsvView extends TextFileView implements GridHost {
 	private merge(companion: Companion): void {
 		this.state.derived = companion.derived.map((column) => ({ ...column }));
 		this.state.summaries = { ...companion.summaries };
+		// Only into empty boxes. A file opens with none, so anything in one was
+		// typed while the read was still in flight — and an answer from disk
+		// arriving in the middle of that would take it away as you watched.
+		if (Object.keys(this.state.filters).length === 0) this.state.filters = { ...companion.filters };
 	}
 
 	/**

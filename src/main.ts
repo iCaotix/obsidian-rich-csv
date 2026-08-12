@@ -1,4 +1,4 @@
-import { Plugin, TFile } from 'obsidian';
+import { Plugin, TFile, debounce } from 'obsidian';
 
 import { hasTableAtCursor, tableToCsvFile } from './commands.ts';
 import type { Companion } from './companion.ts';
@@ -17,18 +17,31 @@ import type { ViewState } from './table/viewModel.ts';
 import { RICH_CSV_VIEW, RichCsvView } from './view.ts';
 import type { ViewHost } from './view.ts';
 
+/** How long a filter box has to stand still before its companion file is written. */
+const COMPANION_SAVE_DELAY = 800;
+
 export default class RichCsvPlugin extends Plugin implements ViewHost {
 	override settings: RichCsvSettings = { ...DEFAULT_SETTINGS };
-	/** Sort, filters, pinning, widths and column types, per file path. */
+	/** Sort, pinning, widths and column types, per file path. */
 	private files: Record<string, StoredViewState> = {};
-	/** Formulas from a `data.json` old enough to have held them, awaiting a home. */
+	/** Formulas and filters from a `data.json` old enough to have held them, awaiting a home. */
 	private legacy: Record<string, Companion> = {};
 	/**
 	 * What each companion file said last time we touched it, keyed by its own
 	 * path — `null` for one we know is not there. Every view-state change asks to
-	 * save; this is what makes typing in a filter box not rewrite a file.
+	 * save; this is what makes a change that changes nothing not rewrite a file.
 	 */
 	private readonly written = new Map<string, string | null>();
+	/**
+	 * Companions with a change waiting to be written, keyed by the CSV's path.
+	 *
+	 * A filter lives in the companion file now, and a filter is *typed*: without
+	 * this, `> 80` is eight writes to a file in the user's vault, and every one of
+	 * them is a sync round trip and a line in a git diff. The last keystroke is
+	 * the one that reaches disk.
+	 */
+	private readonly unsaved = new Map<string, Companion>();
+	private readonly saveCompanions = debounce(() => this.flushCompanions(), COMPANION_SAVE_DELAY, true);
 	/**
 	 * Companion reads and writes run one after another. Two changes in quick
 	 * succession — adding a column and renaming it — would otherwise both find no
@@ -51,6 +64,16 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 		this.addSettingTab(new RichCsvSettingTab(this.app, this));
 		this.addCommands();
 		this.followFiles();
+	}
+
+	/**
+	 * A change made in the last second of a session is still a change. The write
+	 * itself cannot be waited for here — Obsidian does not wait — but it is
+	 * started, and a companion file is not what the CSV depends on.
+	 */
+	override onunload(): void {
+		this.saveCompanions.cancel();
+		this.flushCompanions();
 	}
 
 	private addCommands(): void {
@@ -93,6 +116,13 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 					delete this.legacy[oldPath];
 					this.legacy[file.path] = carried;
 				}
+				// A write still waiting is for this file, not for its old name: left
+				// where it was, it would land beside a CSV that is no longer there.
+				const waiting = this.unsaved.get(oldPath);
+				if (waiting) {
+					this.unsaved.delete(oldPath);
+					this.unsaved.set(file.path, waiting);
+				}
 				void this.queue(() => this.renameCompanion(oldPath, file.path));
 			}),
 		);
@@ -104,6 +134,8 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 					void this.persist();
 				}
 				delete this.legacy[file.path];
+				// Or the write lands after the delete and leaves the orphan behind.
+				this.unsaved.delete(file.path);
 				void this.queue(() => this.trashCompanion(companionPath(file.path)));
 			}),
 		);
@@ -135,6 +167,11 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 	 * startup, is not a migration anybody asked to watch happen.
 	 */
 	private async readCompanion(path: string): Promise<Companion> {
+		// A change still waiting to be written is newer than the file it is waiting
+		// for: a second view of the same CSV must not read around it.
+		const waiting = this.unsaved.get(path);
+		if (waiting) return companionOf(waiting);
+
 		const file = companionPath(path);
 		const existing = this.app.vault.getFileByPath(file);
 
@@ -161,6 +198,13 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 			console.warn('[rich-csv] could not record the move of', file, error);
 		}
 		return carried;
+	}
+
+	/** Everything waiting, in one go. Also what closing Obsidian runs. */
+	private flushCompanions(): void {
+		const waiting = [...this.unsaved];
+		this.unsaved.clear();
+		for (const [path, companion] of waiting) void this.queue(() => this.writeCompanion(path, companion));
 	}
 
 	private async trashCompanion(file: string): Promise<void> {
@@ -243,7 +287,10 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 
 	saveViewState(path: string, state: ViewState): void {
 		if (!path) return;
-		void this.queue(() => this.writeCompanion(path, companionOf(state)));
+		// Taken now, written in a moment: `state` goes on being edited, and what
+		// belongs in the file is what it said at this call.
+		this.unsaved.set(path, companionOf(state));
+		this.saveCompanions();
 		if (!this.settings.rememberViewState) return;
 
 		const stored = toStored(state);

@@ -8,19 +8,19 @@ import { emptyViewState } from './table/viewModel.ts';
 /**
  * What the plugin remembers about a file, and where it keeps it.
  *
- * Nowhere near the CSV, is the answer. A sort order, a filter and a column
- * width are things about *looking* at the data; putting them in the file would
- * mean every glance at a table produces a diff, which is the failure this whole
- * plugin is arranged to avoid. They live in the plugin's own `data.json`,
+ * Nowhere near the CSV, is the answer. A sort order, a pinned column and a
+ * column width are things about *looking* at the data; putting them in the file
+ * would mean every glance at a table produces a diff, which is the failure this
+ * whole plugin is arranged to avoid. They live in the plugin's own `data.json`,
  * keyed by vault path.
  *
- * Formulas and summaries are the exception, and they are not here: they are work
- * rather than a viewing angle, so they live in a file beside the CSV instead —
- * see companion.ts.
+ * Formulas, summaries and the column filters are the exception, and they are not
+ * here: they are work rather than a viewing angle, so they live in a file beside
+ * the CSV instead — see companion.ts.
  *
- * The search box is deliberately **not** in here. A filter is a lens you set up
- * and keep; a search is a question you are asking right now, and finding it
- * still in the box a week later is a surprise, not a convenience.
+ * The search box is in neither place. A filter is something you set up and keep;
+ * a search is a question you are asking right now, and finding it still in the
+ * box a week later is a surprise, not a convenience.
  */
 
 export interface RichCsvSettings {
@@ -40,18 +40,18 @@ export const DEFAULT_SETTINGS: RichCsvSettings = {
 };
 
 /**
- * A `ViewState` without the parts that should not outlive the tab, and without
- * the two that belong in the companion file rather than in here.
+ * A `ViewState` without the part that should not outlive the tab, and without
+ * the three that belong in the companion file rather than in here.
  */
-export type StoredViewState = Omit<ViewState, 'search' | 'derived' | 'summaries'>;
+export type StoredViewState = Omit<ViewState, 'search' | 'derived' | 'summaries' | 'filters'>;
 
 export interface StoredData {
 	settings: RichCsvSettings;
 	files: Record<string, StoredViewState>;
 	/**
-	 * Formulas and summaries found in a `data.json` written before they moved
-	 * next to the file, keyed by path. Each one is written out as a companion
-	 * file the next time that CSV is opened, and then dropped from here.
+	 * Formulas, summaries and filters found in a `data.json` written before they
+	 * moved next to the file, keyed by path. Each one is written out as a
+	 * companion file the next time that CSV is opened, and then dropped from here.
 	 */
 	legacy: Record<string, Companion>;
 }
@@ -109,12 +109,6 @@ export function parseViewState(raw: unknown): StoredViewState {
 		state.sort.push({ column, descending: entry.descending === true });
 	}
 
-	if (isRecord(raw.filters)) {
-		for (const [key, value] of Object.entries(raw.filters)) {
-			if (typeof value === 'string' && value !== '') state.filters[key] = value;
-		}
-	}
-
 	if (typeof raw.pinned === 'number' && raw.pinned > 0) state.pinned = Math.floor(raw.pinned);
 
 	if (isRecord(raw.types)) {
@@ -135,7 +129,6 @@ export function parseViewState(raw: unknown): StoredViewState {
 export function toStored(state: ViewState): StoredViewState {
 	return {
 		sort: state.sort.map((entry) => ({ ...entry })),
-		filters: { ...state.filters },
 		pinned: state.pinned,
 		types: { ...state.types },
 		widths: { ...state.widths },
@@ -143,9 +136,9 @@ export function toStored(state: ViewState): StoredViewState {
 }
 
 /**
- * The view state a file opens with, as far as `data.json` knows it. The formulas
- * and summaries arrive separately and later — they are read from a file, which
- * cannot be done synchronously.
+ * The view state a file opens with, as far as `data.json` knows it. The
+ * formulas, summaries and filters arrive separately and later — they are read
+ * from a file, which cannot be done synchronously.
  */
 export function fromStored(stored: StoredViewState | undefined): ViewState {
 	const state = emptyViewState();
@@ -153,7 +146,6 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 	return {
 		...state,
 		sort: stored.sort.map((entry) => ({ ...entry })),
-		filters: { ...stored.filters },
 		pinned: stored.pinned,
 		types: { ...stored.types },
 		widths: { ...stored.widths },
@@ -165,7 +157,6 @@ export function isDefaultState(state: StoredViewState): boolean {
 	return (
 		state.sort.length === 0 &&
 		state.pinned === 0 &&
-		Object.keys(state.filters).length === 0 &&
 		Object.keys(state.types).length === 0 &&
 		Object.keys(state.widths).length === 0
 	);

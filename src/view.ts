@@ -1,6 +1,8 @@
 import type { WorkspaceLeaf } from 'obsidian';
 import { Notice, Scope, TextFileView, setIcon, setTooltip } from 'obsidian';
 
+import type { Companion } from './companion.ts';
+import { companionOf } from './companion.ts';
 import type { CsvDocument } from './csv/document.ts';
 import { parseCsv } from './csv/parse.ts';
 import { serializeCsv, verifyRoundTrip } from './csv/serialize.ts';
@@ -33,6 +35,8 @@ export interface ViewHost {
 	readonly settings: RichCsvSettings;
 	/** The view state saved for a path, or a fresh one. */
 	viewStateFor(path: string): ViewState;
+	/** The formulas and summaries kept in the file beside this one. */
+	companionFor(path: string): Promise<Companion>;
 	/** Persist the view state for a path. Never touches the CSV. */
 	saveViewState(path: string, state: ViewState): void;
 }
@@ -42,6 +46,13 @@ export class RichCsvView extends TextFileView implements GridHost {
 	private grid: TableGrid | null = null;
 	private doc: CsvDocument | null = null;
 	private state: ViewState = emptyViewState();
+	/**
+	 * The companion file's contents for the open path, once it has been read.
+	 * Kept so that a reload of the same file — an edit arriving from sync, our own
+	 * save coming back around — does not have to go to disk again, and does not
+	 * blank the formulas for the frame it would take.
+	 */
+	private companion: { path: string; value: Companion } | null = null;
 	private history = new History('');
 
 	/** True when the file could not be round-tripped: shown, never written. */
@@ -103,10 +114,41 @@ export class RichCsvView extends TextFileView implements GridHost {
 			console.warn('[rich-csv] round-trip check failed, editing disabled for', this.file?.path);
 		}
 
-		this.state = this.host.viewStateFor(this.file?.path ?? '');
+		const path = this.file?.path ?? '';
+		this.state = this.host.viewStateFor(path);
+		this.applyCompanion(path);
 		if (this.source && this.sourceEl) this.sourceEl.value = data;
 		this.grid?.setDocument(this.doc, this.state);
 		this.updateSourceToggle();
+	}
+
+	/**
+	 * Puts the formulas and summaries into the state `viewStateFor` just handed
+	 * over. Reading a file cannot be done synchronously, so on the first open of a
+	 * path the table renders without them and gets them a moment later.
+	 */
+	private applyCompanion(path: string): void {
+		const loaded = this.companion;
+		if (loaded && loaded.path === path) {
+			this.merge(loaded.value);
+			return;
+		}
+
+		this.companion = null;
+		const state = this.state;
+		void this.host.companionFor(path).then((value) => {
+			// A different file, or a different load of this one, got here first: that
+			// one has its own read on the way and this answer is out of date.
+			if (this.state !== state) return;
+			this.companion = { path, value };
+			this.merge(value);
+			this.grid?.setDocument(this.doc, this.state);
+		});
+	}
+
+	private merge(companion: Companion): void {
+		this.state.derived = companion.derived.map((column) => ({ ...column }));
+		this.state.summaries = { ...companion.summaries };
 	}
 
 	/**
@@ -141,6 +183,7 @@ export class RichCsvView extends TextFileView implements GridHost {
 		this.doc = null;
 		this.unsafe = false;
 		this.state = emptyViewState();
+		this.companion = null;
 		this.history.reset('');
 		this.grid?.setDocument(null, this.state);
 	}
@@ -192,6 +235,9 @@ export class RichCsvView extends TextFileView implements GridHost {
 	onViewStateChange(): void {
 		const path = this.file?.path;
 		if (!path) return;
+		// Kept in step here rather than re-read: the change may well have been to a
+		// formula, and this is now what the companion file is about to say.
+		this.companion = { path, value: companionOf(this.state) };
 		this.host.saveViewState(path, this.state);
 	}
 

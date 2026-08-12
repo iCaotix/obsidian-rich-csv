@@ -10,6 +10,38 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — A formula lives beside the file, not in the plugin's data
+
+`books.csv` gets `books.csv.formulas.json` next to it, holding the derived
+columns and the summaries. The file appears when the first formula is added and
+is deleted when the last one goes, so a CSV nobody has written a formula for
+never grows a second file.
+
+This is a correction to the entry below, which put formulas in `data.json` on
+the grounds that they are view state. Two of the three arguments still hold —
+nothing is written *to the CSV*, and the file keeps exactly the columns it had —
+but the third was wrong. A sort is a lens you happen to be looking through and
+costs nothing to lose. A formula is work: it was written, it is worth keeping,
+and in `data.json` it was invisible, it did not survive a reinstall, it did not
+copy with the file, and it did not reach the second device the vault was synced
+to. Something you typed should be somewhere you can find it.
+
+The summaries went with them because they are the same kind of thing — a
+decision about how to read this file's columns rather than about how this pane
+is arranged — and a file with both would otherwise keep half of itself in each
+place. The sort, the filters, the pinning and the widths stay in `data.json`,
+where losing them costs a click.
+
+Which is why "remember sorting and filters" does not switch this off. That
+setting is about the plugin quietly keeping notes; a companion file is a thing
+you made, and a setting about note-keeping should not delete it. The reset
+button leaves it alone for the same reason.
+
+The file names the plugin that wrote it, and is indented with one line per
+formula because the vault it lands in is usually in git. It is read the way
+anything off disk is read here — tolerantly, dropping what is unusable — since
+it can be hand-edited, badly merged by a sync, or written by a later version.
+
 ## 2026-08-12 — The summary row counts what the filter left
 
 A footer cell per column: sum, average, median, the counts, the percentages.
@@ -40,12 +72,13 @@ The roadmap said no formulas. What it was refusing is a formula *in the file*: a
 cell holding `=A2*B2` is a cell whose value every other reader of that CSV either
 misreads or cannot see at all. That is still refused.
 
-A derived column is the other side of the same line. The formula lives in the
-plugin's `data.json` beside the sort and the filters, the column is computed for
-display, and the CSV keeps exactly the columns it had — `git diff` is empty, and
-a script reading the file finds nothing new in it. It is the sorting argument
-applied to a column instead of to a row order, and it is allowed for the same
-reason: nothing is written.
+A derived column is the other side of the same line. The formula lives outside
+the CSV, the column is computed for display, and the CSV keeps exactly the
+columns it had — `git diff` on it is empty, and a script reading it finds
+nothing new. It is the sorting argument applied to a column instead of to a row
+order, and it is allowed for the same reason: nothing is written *there*. (Where
+the formula itself ended up is the entry at the top of this file; it was
+`data.json` at first, and that was the wrong home.)
 
 Which makes the rules fall out rather than need choosing. The column is read-only
 — there is no cell to type into, and an editor that accepted a value and threw it

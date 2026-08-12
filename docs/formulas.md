@@ -1,9 +1,9 @@
 # Derived columns
 
-A derived column is a column the table computes and the file never hears about.
-The formula lives in the plugin's own `data.json`, beside the sort and the
-filters; the CSV keeps exactly the columns it had. Why that is the whole of the
-argument for having them at all: [decisions.md](decisions.md).
+A derived column is a column the table computes and the CSV never hears about.
+The formula lives in a small JSON file beside it; the CSV keeps exactly the
+columns it had. Why that is the whole of the argument for having them at all:
+[decisions.md](decisions.md).
 
 Add one with the calculator button in the toolbar. Edit or remove it from the
 column menu — the button in its header on a phone, a right-click anywhere else.
@@ -13,6 +13,31 @@ type from what they compute: a formula producing numbers gets a numeric sort and
 right-aligned cells without being told to. They are read-only, because there is
 no cell there to type into, and **"Write order to file" never writes them** —
 that button reorders rows and does not touch columns.
+
+## Where the formulas are kept
+
+`books.csv` → `books.csv.formulas.json`, in the same folder. It holds the
+derived columns and the per-column summaries, it is created when you add the
+first formula, and it is deleted when you remove the last one.
+
+```json
+{
+	"plugin": "rich-csv",
+	"format": 1,
+	"derived": [{ "id": "io3c6hzd", "name": "effective", "formula": "[count] * [ratio]" }],
+	"summaries": { "count": "sum" }
+}
+```
+
+So a formula is backed up, synced and versioned along with the table it belongs
+to, and copying the CSV somewhere else and taking that file with it takes the
+columns too. Renaming or deleting the CSV in Obsidian does the same to it.
+
+It can be edited by hand. Anything unreadable in it is skipped rather than
+treated as an error, so a bad merge costs you a column and not the file. The
+sort, the filters, the pinning and the column widths are *not* in there — those
+stay in the plugin's own `data.json`, and the "Remember sorting and filters"
+setting is about them only.
 
 ## Referring to a column
 

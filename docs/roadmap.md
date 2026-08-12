@@ -89,10 +89,9 @@ is not in the file, and every other reader sees `=A2*B2` or nothing. That is
 still refused, and it is the only thing this ever meant.
 
 A **derived column** is the other side of that line and now exists: the formula
-lives in the plugin's view state next to the sort and the filters, the column is
-computed for display, and the CSV keeps exactly the columns it had. Nothing is
-written, so there is nothing for another tool to misread — see
-[decisions.md](decisions.md).
+lives in a companion file beside the CSV, the column is computed for display,
+and the CSV keeps exactly the columns it had. Nothing is written into it, so
+there is nothing for another tool to misread — see [decisions.md](decisions.md).
 
 **Charts.** csvzall does them, and a chart of a CSV is a different tool that
 happens to read the same file. Nothing about drawing one belongs in the code that

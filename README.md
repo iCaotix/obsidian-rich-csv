@@ -92,8 +92,9 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Derived columns.** A column computed from the others — `[price] * [quantity]`,
   `if([status] = "done", "✓", "")`, `days([ordered], [shipped])` — shown after the file's own
   columns, sorted and filtered like any other, and **never written to the CSV**. The formula
-  lives with the sort and the filters in the plugin's own data, so the file keeps exactly the
-  columns it had. Read-only, for the same reason: there is no cell there to type into.
+  lives in a small `books.csv.formulas.json` beside the file, so the CSV keeps exactly the
+  columns it had while the formula is still something you can see, sync and put in git.
+  Read-only, for the same reason: there is no cell there to type into.
 - **A summary row** along the bottom: sum, average, median, min, max, range, and the counts —
   all, filled, empty, unique, and either as a percentage. One per column, chosen by clicking
   the footer cell, and computed over the rows the **filter leaves**, so narrowing the table and
@@ -117,8 +118,8 @@ menu is a long press, and editing goes through a dialog for the reason above.
 
 - **No formulas in the file, no charts, no queries.** A cell holding `=A2*B2` is a cell every
   other reader of that CSV misreads, so nothing computed is ever written. Derived columns are
-  the other side of that line: computed for the view, kept in the plugin's data, invisible to
-  the file. Charts and SQL over CSV are a different tool; csvzall does both.
+  the other side of that line: computed for the view, kept in a file of their own, invisible
+  to the CSV. Charts and SQL over CSV are a different tool; csvzall does both.
 - **No `.csv` in Bases.** Bases enumerates files and only files; a CSV-backed Bases view is
   not a thing that can be built, and the request for one has been declined on principle.
   Obsidian's own answer to a table is its CSV importer: one note per row, then a `.base`
@@ -134,7 +135,7 @@ Settings → Community plugins → Rich CSV.
 | Setting | Meaning |
 | --- | --- |
 | Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
-| Remember sorting and filters | Sort, filters, pinned columns, column widths, type overrides, derived columns and summaries, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
+| Remember sorting and filters | Sort, filters, pinned columns, column widths and type overrides, per file. On by default, kept in the plugin's `data.json`, never in your CSV. Formulas and summaries are not covered: those live beside the file and stay either way |
 | Confirm before deleting | Ask before a row or a column goes. On by default; undo works either way |
 | Default column width | Pixels, for columns you have not resized. Drag a column's right edge to change one, double-click that edge to reset it |
 | Follow the file's quoting style | When a file quotes every field, quote new values too. On by default; off means quoting only where the format requires it |

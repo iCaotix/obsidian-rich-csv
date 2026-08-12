@@ -1,6 +1,15 @@
 import { Plugin, TFile } from 'obsidian';
 
 import { hasTableAtCursor, tableToCsvFile } from './commands.ts';
+import type { Companion } from './companion.ts';
+import {
+	companionOf,
+	companionPath,
+	emptyCompanion,
+	isEmptyCompanion,
+	parseCompanion,
+	serializeCompanion,
+} from './companion.ts';
 import { RichCsvSettingTab } from './settings.ts';
 import type { RichCsvSettings, StoredViewState } from './state.ts';
 import { DEFAULT_SETTINGS, fromStored, isDefaultState, parseData, pruneFiles, renamePath, toStored } from './state.ts';
@@ -12,11 +21,27 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 	override settings: RichCsvSettings = { ...DEFAULT_SETTINGS };
 	/** Sort, filters, pinning, widths and column types, per file path. */
 	private files: Record<string, StoredViewState> = {};
+	/** Formulas from a `data.json` old enough to have held them, awaiting a home. */
+	private legacy: Record<string, Companion> = {};
+	/**
+	 * What each companion file said last time we touched it, keyed by its own
+	 * path — `null` for one we know is not there. Every view-state change asks to
+	 * save; this is what makes typing in a filter box not rewrite a file.
+	 */
+	private readonly written = new Map<string, string | null>();
+	/**
+	 * Companion reads and writes run one after another. Two changes in quick
+	 * succession — adding a column and renaming it — would otherwise both find no
+	 * file there and both try to create one, and the loser's contents are the ones
+	 * on screen.
+	 */
+	private pending: Promise<unknown> = Promise.resolve();
 
 	override async onload(): Promise<void> {
 		const data = parseData(await this.loadData());
 		this.settings = data.settings;
 		this.files = data.files;
+		this.legacy = data.legacy;
 
 		this.registerView(RICH_CSV_VIEW, (leaf) => new RichCsvView(leaf, this));
 		// One plugin per extension: whichever registers `csv` wins, and CSV Lite,
@@ -53,26 +78,149 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 
 	/**
 	 * View state is stored under a path, so a move has to take it along and a
-	 * deletion has to take it away. Neither touches the file itself.
+	 * deletion has to take it away. Neither touches the CSV itself — but the
+	 * companion file is named after it, so that one really is renamed and deleted
+	 * alongside, or a rename would silently drop a file's formulas and a delete
+	 * would leave an orphan behind.
 	 */
 	private followFiles(): void {
 		this.registerEvent(
 			this.app.vault.on('rename', (file, oldPath) => {
 				if (!(file instanceof TFile) || file.extension !== 'csv') return;
 				if (renamePath(this.files, oldPath, file.path)) void this.persist();
+				const carried = this.legacy[oldPath];
+				if (carried) {
+					delete this.legacy[oldPath];
+					this.legacy[file.path] = carried;
+				}
+				void this.queue(() => this.renameCompanion(oldPath, file.path));
 			}),
 		);
 		this.registerEvent(
 			this.app.vault.on('delete', (file) => {
-				if (!(file instanceof TFile) || !(file.path in this.files)) return;
-				delete this.files[file.path];
-				void this.persist();
+				if (!(file instanceof TFile) || file.extension !== 'csv') return;
+				if (file.path in this.files) {
+					delete this.files[file.path];
+					void this.persist();
+				}
+				delete this.legacy[file.path];
+				void this.queue(() => this.trashCompanion(companionPath(file.path)));
 			}),
 		);
 	}
 
 	private persist(): Promise<void> {
-		return this.saveData({ settings: this.settings, files: this.files });
+		return this.saveData({ settings: this.settings, files: this.files, legacy: this.legacy });
+	}
+
+	// ------------------------------------------------------- companion files
+
+	private queue<T>(work: () => Promise<T>): Promise<T> {
+		const next = this.pending.then(work);
+		// The chain must not be poisoned by one failure, and each step already says
+		// what went wrong on its way past.
+		this.pending = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		return next;
+	}
+
+	/**
+	 * The formulas and summaries for a CSV, from the file beside it.
+	 *
+	 * A `data.json` written before they lived there gets one file's worth moved
+	 * out here, on open, once. Only for a file actually opened: writing a
+	 * companion into every folder the plugin has ever remembered a sort for, at
+	 * startup, is not a migration anybody asked to watch happen.
+	 */
+	private async readCompanion(path: string): Promise<Companion> {
+		const file = companionPath(path);
+		const existing = this.app.vault.getFileByPath(file);
+
+		if (existing) {
+			try {
+				const text = await this.app.vault.read(existing);
+				this.written.set(file, text);
+				return parseCompanion(text);
+			} catch (error) {
+				console.warn('[rich-csv] could not read', file, error);
+				return emptyCompanion();
+			}
+		}
+
+		this.written.set(file, null);
+		const carried = this.legacy[path];
+		if (!carried) return emptyCompanion();
+
+		delete this.legacy[path];
+		await this.writeCompanion(path, carried);
+		try {
+			await this.persist();
+		} catch (error) {
+			console.warn('[rich-csv] could not record the move of', file, error);
+		}
+		return carried;
+	}
+
+	private async trashCompanion(file: string): Promise<void> {
+		try {
+			await this.deleteCompanion(file);
+		} catch (error) {
+			this.written.delete(file);
+			console.warn('[rich-csv] could not delete', file, error);
+		}
+	}
+
+	/** Writes the file, or deletes it when there is nothing left to put in it. */
+	private async writeCompanion(path: string, companion: Companion): Promise<void> {
+		const file = companionPath(path);
+		const text = isEmptyCompanion(companion) ? null : serializeCompanion(companion);
+		if (this.written.get(file) === text) return;
+		this.written.set(file, text);
+
+		try {
+			if (text === null) {
+				await this.deleteCompanion(file);
+				return;
+			}
+			const existing = this.app.vault.getFileByPath(file);
+			if (existing) await this.app.vault.modify(existing, text);
+			else await this.app.vault.create(file, text);
+		} catch (error) {
+			// The cache now claims something that is not on disk, so forget it and
+			// let the next save try again from scratch.
+			this.written.delete(file);
+			console.warn('[rich-csv] could not write', file, error);
+		}
+	}
+
+	private async deleteCompanion(file: string): Promise<void> {
+		const existing = this.app.vault.getFileByPath(file);
+		this.written.set(file, null);
+		// To the trash rather than gone: it is a file in the user's vault, whatever
+		// wrote it, and their own setting decides what deleting one means.
+		if (existing) await this.app.fileManager.trashFile(existing);
+	}
+
+	private async renameCompanion(from: string, to: string): Promise<void> {
+		const source = companionPath(from);
+		const target = companionPath(to);
+		const existing = this.app.vault.getFileByPath(source);
+		if (!existing) return;
+
+		const text = this.written.get(source);
+		this.written.delete(source);
+		if (text !== undefined) this.written.set(target, text);
+		// A file already sitting at the target is left alone: overwriting it would
+		// be this plugin destroying something on the strength of a naming rule.
+		if (this.app.vault.getFileByPath(target)) return;
+		try {
+			await this.app.fileManager.renameFile(existing, target);
+		} catch (error) {
+			this.written.delete(target);
+			console.warn('[rich-csv] could not rename', source, error);
+		}
 	}
 
 	// -------------------------------------------------------------- ViewHost
@@ -82,8 +230,21 @@ export default class RichCsvPlugin extends Plugin implements ViewHost {
 		return fromStored(this.files[path]);
 	}
 
+	/**
+	 * Not gated on "remember sorting and filters". That setting is about this
+	 * plugin quietly keeping notes on how you left a pane; a companion file is a
+	 * thing you made, sitting where you can see it, and turning the setting off
+	 * should not hide it or start overwriting it with nothing.
+	 */
+	companionFor(path: string): Promise<Companion> {
+		if (!path) return Promise.resolve(emptyCompanion());
+		return this.queue(() => this.readCompanion(path));
+	}
+
 	saveViewState(path: string, state: ViewState): void {
-		if (!this.settings.rememberViewState || !path) return;
+		if (!path) return;
+		void this.queue(() => this.writeCompanion(path, companionOf(state)));
+		if (!this.settings.rememberViewState) return;
 
 		const stored = toStored(state);
 		// Re-inserted rather than updated in place, so insertion order is recency

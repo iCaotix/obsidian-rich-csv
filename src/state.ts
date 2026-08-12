@@ -1,6 +1,7 @@
+import type { Companion } from './companion.ts';
+import { isEmptyCompanion, readCompanion } from './companion.ts';
 import type { ColumnType } from './csv/types.ts';
 import { COLUMN_TYPES } from './csv/types.ts';
-import { isSummary } from './table/summary.ts';
 import type { ViewState } from './table/viewModel.ts';
 import { emptyViewState } from './table/viewModel.ts';
 
@@ -12,6 +13,10 @@ import { emptyViewState } from './table/viewModel.ts';
  * mean every glance at a table produces a diff, which is the failure this whole
  * plugin is arranged to avoid. They live in the plugin's own `data.json`,
  * keyed by vault path.
+ *
+ * Formulas and summaries are the exception, and they are not here: they are work
+ * rather than a viewing angle, so they live in a file beside the CSV instead —
+ * see companion.ts.
  *
  * The search box is deliberately **not** in here. A filter is a lens you set up
  * and keep; a search is a question you are asking right now, and finding it
@@ -34,19 +39,28 @@ export const DEFAULT_SETTINGS: RichCsvSettings = {
 	preserveQuoteStyle: true,
 };
 
-/** A `ViewState` without the parts that should not outlive the tab. */
-export type StoredViewState = Omit<ViewState, 'search'>;
+/**
+ * A `ViewState` without the parts that should not outlive the tab, and without
+ * the two that belong in the companion file rather than in here.
+ */
+export type StoredViewState = Omit<ViewState, 'search' | 'derived' | 'summaries'>;
 
 export interface StoredData {
 	settings: RichCsvSettings;
 	files: Record<string, StoredViewState>;
+	/**
+	 * Formulas and summaries found in a `data.json` written before they moved
+	 * next to the file, keyed by path. Each one is written out as a companion
+	 * file the next time that CSV is opened, and then dropped from here.
+	 */
+	legacy: Record<string, Companion>;
 }
 
 /** How many files' settings to keep before the oldest are dropped. */
 export const FILE_STATE_LIMIT = 200;
 
 export function defaultData(): StoredData {
-	return { settings: { ...DEFAULT_SETTINGS }, files: {} };
+	return { settings: { ...DEFAULT_SETTINGS }, files: {}, legacy: {} };
 }
 
 /**
@@ -73,6 +87,8 @@ export function parseData(raw: unknown): StoredData {
 	if (isRecord(files)) {
 		for (const [path, state] of Object.entries(files)) {
 			data.files[path] = parseViewState(state);
+			const carried = readCompanion(state);
+			if (!isEmptyCompanion(carried)) data.legacy[path] = carried;
 		}
 	}
 
@@ -113,33 +129,8 @@ export function parseViewState(raw: unknown): StoredViewState {
 		}
 	}
 
-	if (isRecord(raw.summaries)) {
-		for (const [key, value] of Object.entries(raw.summaries)) {
-			if (isSummary(value) && value !== 'none') state.summaries[key] = value;
-		}
-	}
-
-	if (Array.isArray(raw.derived)) {
-		for (const entry of raw.derived) {
-			if (!isRecord(entry)) continue;
-			const { id, name, formula } = entry;
-			if (typeof id !== 'string' || !id || typeof name !== 'string' || typeof formula !== 'string') continue;
-			if (state.derived.some((kept) => kept.id === id)) continue;
-			// A formula that no longer parses is kept rather than dropped: the column
-			// shows its error and can be fixed, which is better than the column
-			// quietly disappearing along with the work that went into it.
-			state.derived.push({ id, name: name.slice(0, MAX_NAME), formula: formula.slice(0, MAX_FORMULA) });
-			if (state.derived.length >= MAX_DERIVED) break;
-		}
-	}
-
 	return state;
 }
-
-/** Ceilings on what comes back off disk. Nothing sane is anywhere near them. */
-const MAX_DERIVED = 32;
-const MAX_NAME = 200;
-export const MAX_FORMULA = 2000;
 
 export function toStored(state: ViewState): StoredViewState {
 	return {
@@ -148,23 +139,24 @@ export function toStored(state: ViewState): StoredViewState {
 		pinned: state.pinned,
 		types: { ...state.types },
 		widths: { ...state.widths },
-		derived: state.derived.map((column) => ({ ...column })),
-		summaries: { ...state.summaries },
 	};
 }
 
+/**
+ * The view state a file opens with, as far as `data.json` knows it. The formulas
+ * and summaries arrive separately and later — they are read from a file, which
+ * cannot be done synchronously.
+ */
 export function fromStored(stored: StoredViewState | undefined): ViewState {
 	const state = emptyViewState();
 	if (!stored) return state;
 	return {
-		search: '',
+		...state,
 		sort: stored.sort.map((entry) => ({ ...entry })),
 		filters: { ...stored.filters },
 		pinned: stored.pinned,
 		types: { ...stored.types },
 		widths: { ...stored.widths },
-		derived: stored.derived.map((column) => ({ ...column })),
-		summaries: { ...stored.summaries },
 	};
 }
 
@@ -173,8 +165,6 @@ export function isDefaultState(state: StoredViewState): boolean {
 	return (
 		state.sort.length === 0 &&
 		state.pinned === 0 &&
-		state.derived.length === 0 &&
-		Object.keys(state.summaries).length === 0 &&
 		Object.keys(state.filters).length === 0 &&
 		Object.keys(state.types).length === 0 &&
 		Object.keys(state.widths).length === 0

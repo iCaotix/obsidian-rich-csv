@@ -21,12 +21,13 @@ makes it the case the advice is about. Use a second vault:
 ```
 ~/Git/obsidian-rich-csv/               ← the git repo
 ├── src/
-│   ├── main.ts             registration, commands, stored data
+│   ├── main.ts             registration, commands, stored data, companion files
 │   ├── view.ts             the TextFileView: load, save, undo, source toggle
 │   ├── settings.ts         the settings tab
-│   ├── state.ts            what is remembered per file, and its parsing
+│   ├── state.ts            what data.json remembers per file, and its parsing
+│   ├── companion.ts        the .formulas.json beside a CSV — no Obsidian import
 │   ├── history.ts          undo, as snapshots
-│   ├── modals.ts           confirm and prompt
+│   ├── modals.ts           confirm, prompt, cell edit, formula editor
 │   ├── commands.ts         Markdown table → CSV file
 │   ├── markdownTable.ts    pipe tables in and out — no Obsidian import
 │   ├── csv/
@@ -37,6 +38,8 @@ makes it the case the advice is about. Use a second vault:
 │   │   └── model.ts        every mutation the table can make
 │   └── table/
 │       ├── viewModel.ts    sort and filter → an array of row indexes
+│       ├── formula.ts      the derived-column expression language
+│       ├── summary.ts      the footer's sums, averages and counts
 │       └── grid.ts         the DOM: virtualised body, delegated listeners
 ├── tests/                  one file per module, run by node --test
 ├── scripts/
@@ -114,11 +117,12 @@ clean.
 
 ## Testing without Obsidian
 
-Everything in `src/csv/`, `src/table/viewModel.ts`, `src/markdownTable.ts`,
-`src/history.ts` and `src/state.ts` imports nothing from `obsidian`, so it all
-runs under `node --test`. That is the parser, the writer, the type inference, the
-sort, the filter, every row and column operation, undo, and the stored state —
-in other words everything that can lose data.
+Everything in `src/csv/`, `src/table/` except `grid.ts`, `src/markdownTable.ts`,
+`src/history.ts`, `src/state.ts` and `src/companion.ts` imports nothing from
+`obsidian`, so it all runs under `node --test`. That is the parser, the writer,
+the type inference, the sort, the filter, the formula evaluator, the summaries,
+every row and column operation, undo, and both stores of remembered state — in
+other words everything that can lose data.
 
 ```sh
 npm test

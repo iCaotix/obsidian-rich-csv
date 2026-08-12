@@ -185,9 +185,10 @@ None of this is ever written to your CSV:
 | Sort column and direction | The plugin's `data.json`, per file path |
 | Per-column filters | Same |
 | Pinned columns, column widths, type overrides | Same |
+| Derived columns and column summaries | `<name>.csv.formulas.json`, beside the CSV — see [formulas.md](formulas.md) |
 | The search box | Nowhere. It is a question you are asking now, not a setting, and it is gone when the tab closes |
 
-The stored state follows a file through a rename or a move, and is dropped when
-the file is deleted. The 200 most recently used files are kept; older entries
-fall off the bottom. "Remember sorting and filters" in the settings turns the
-whole mechanism off.
+Both follow a file through a rename or a move, and both are dropped when it is
+deleted. `data.json` keeps the 200 most recently used files and lets older
+entries fall off the bottom; "Remember sorting and filters" turns that half off
+entirely, and does not touch the companion file.

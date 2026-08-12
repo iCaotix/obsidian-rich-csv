@@ -34,6 +34,27 @@ describe('parseData', () => {
 		const data = parseData({ files: { 'a.csv': { pinned: 2 } } });
 		assert.equal(data.files['a.csv']?.pinned, 2);
 	});
+
+	test('formulas and summaries in an old data.json are set aside for their file', () => {
+		// They used to live here. They are lifted out so the next open of that CSV
+		// writes them beside it, and are not stored under `files` any more.
+		const data = parseData({
+			files: {
+				'a.csv': {
+					pinned: 1,
+					derived: [{ id: 'x', name: 'total', formula: '[price] * 2' }],
+					summaries: { price: 'sum' },
+				},
+				'b.csv': { pinned: 2 },
+			},
+		});
+		assert.deepEqual(data.legacy['a.csv'], {
+			derived: [{ id: 'x', name: 'total', formula: '[price] * 2' }],
+			summaries: { price: 'sum' },
+		});
+		assert.equal('b.csv' in data.legacy, false);
+		assert.equal('derived' in (data.files['a.csv'] ?? {}), false);
+	});
 });
 
 describe('parseViewState', () => {
@@ -65,26 +86,6 @@ describe('parseViewState', () => {
 		assert.deepEqual(parseViewState({ types: { a: 'number', b: 'colour' } }).types, { a: 'number' });
 	});
 
-	test('a derived column needs an id, a name and a formula', () => {
-		const raw = {
-			derived: [
-				{ id: 'a', name: 'total', formula: '[price] * 2' },
-				{ id: 'b', name: 'no formula' },
-				{ name: 'no id', formula: '1' },
-				{ id: 'a', name: 'same id twice', formula: '1' },
-			],
-		};
-		assert.deepEqual(parseViewState(raw).derived, [{ id: 'a', name: 'total', formula: '[price] * 2' }]);
-	});
-
-	test('a formula that no longer parses is kept, not dropped', () => {
-		// It shows its error and can be repaired. Dropping it would take the column
-		// and the work in it away without saying so.
-		assert.deepEqual(parseViewState({ derived: [{ id: 'a', name: 'x', formula: '[price] *' }] }).derived, [
-			{ id: 'a', name: 'x', formula: '[price] *' },
-		]);
-	});
-
 	test('widths are clamped to something usable', () => {
 		const state = parseViewState({ widths: { a: 5, b: 5000, c: 200 } });
 		assert.equal(state.widths['a'], MIN_COLUMN_WIDTH);
@@ -105,15 +106,26 @@ describe('what is kept and what is not', () => {
 		assert.deepEqual(fromStored(undefined), emptyViewState());
 	});
 
+	test('formulas and summaries are not stored here — they have their own file', () => {
+		const stored = toStored({
+			...emptyViewState(),
+			derived: [{ id: 'a', name: 'x', formula: '1' }],
+			summaries: { price: 'sum' },
+		});
+		assert.equal('derived' in stored, false);
+		assert.equal('summaries' in stored, false);
+		assert.deepEqual(fromStored(stored).derived, []);
+	});
+
 	test('a state that says nothing is recognised as saying nothing', () => {
 		assert.equal(isDefaultState(toStored(emptyViewState())), true);
 		assert.equal(isDefaultState(toStored({ ...emptyViewState(), pinned: 1 })), false);
+		// Neither of these is stored here, so neither can make a state worth storing.
+		assert.equal(isDefaultState(toStored({ ...emptyViewState(), search: 'x' })), true);
 		assert.equal(
 			isDefaultState(toStored({ ...emptyViewState(), derived: [{ id: 'a', name: 'x', formula: '1' }] })),
-			false,
+			true,
 		);
-		// Not stored, so it cannot make a state worth storing.
-		assert.equal(isDefaultState(toStored({ ...emptyViewState(), search: 'x' })), true);
 	});
 });
 

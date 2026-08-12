@@ -10,6 +10,30 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — The sort is a chain, and it follows its columns
+
+`ViewState.sort` is a list of columns, most significant first, rather than one
+column. Composition is the easy half — the comparators run in order and file
+order breaks the last tie, exactly as before. The half worth writing down is the
+gesture: a plain click still means *sort by this* and still cycles ascending,
+descending, off, and `Shift`-click means *and then by this*, appending a column,
+reversing it on the second press and removing it on the third. So a chain comes
+apart the way it was built, and the common case is untouched.
+
+A plain click on a column that is *in* a chain replaces the chain rather than
+cycling it — it is in the sort, but it is not the sort, and "sort by this" is the
+likelier reading of a click that discarded a modifier key.
+
+The other half is that a sort names a column by its index, so inserting,
+deleting or moving a column silently re-pointed it at whatever now held that
+index. With one sort column that was a rare surprise; with a chain it is a
+different table. `remapSort` moves the chain with the columns, drops an entry
+whose column has gone, and keeps a column from appearing twice — a second
+appearance could never break a tie the first one did not.
+
+Old data is still read: a `sort` that is one object rather than a list is the
+0.1.x shape, and files somebody had sorted stay sorted across the upgrade.
+
 ## 2026-08-12 — An open editor outranks the row window
 
 The virtualised body rebuilds itself on every scroll, and that is what made the

@@ -216,6 +216,15 @@
 	height: 14px;
 }
 
+/* Which pass this column is, shown only when there is more than one of them —
+   a lone "1" beside an arrow would be a number with nothing to distinguish. */
+.rich-csv-sort-rank {
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	margin-left: 1px;
+}
+
 /* A wide, invisible grab area over a hairline, so the handle is findable. */
 .rich-csv-resize {
 	position: absolute;

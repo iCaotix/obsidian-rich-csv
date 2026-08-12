@@ -1,6 +1,6 @@
 import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount, columnKey, headerValues } from '../csv/document.ts';
-import type { ColumnType, ResolvedType } from '../csv/types.ts';
+import type { ColumnType, Comparator, ResolvedType } from '../csv/types.ts';
 import { comparator, inferColumnType } from '../csv/types.ts';
 
 /**
@@ -20,7 +20,14 @@ export interface SortState {
 }
 
 export interface ViewState {
-	sort: SortState | null;
+	/**
+	 * The sort, most significant first. Empty means file order.
+	 *
+	 * A list rather than one column because "by status, then by year" is what a
+	 * table of anything real is usually being asked for, and doing it in two
+	 * passes only works when the engine's sort is stable and the user knows it.
+	 */
+	sort: SortState[];
 	/** Per-column substring filter, keyed by `columnKey`. */
 	filters: Record<string, string>;
 	/** Substring match across every column at once. */
@@ -34,7 +41,7 @@ export interface ViewState {
 }
 
 export function emptyViewState(): ViewState {
-	return { sort: null, filters: {}, search: '', pinned: 0, types: {}, widths: {} };
+	return { sort: [], filters: {}, search: '', pinned: 0, types: {}, widths: {} };
 }
 
 export interface Column {
@@ -135,19 +142,24 @@ export function sortRows(
 	state: ViewState,
 	rows: readonly number[],
 ): number[] {
-	const sort = state.sort;
-	if (!sort) return [...rows];
+	// A sort naming a column that is no longer there is skipped rather than
+	// obeyed as far as it goes: the rest of the chain still means what it said.
+	const keys: { index: number; compare: Comparator }[] = [];
+	for (const entry of state.sort) {
+		const column = columns.find((candidate) => candidate.index === entry.column);
+		if (column) keys.push({ index: entry.column, compare: comparator(column.type, entry.descending) });
+	}
+	if (keys.length === 0) return [...rows];
 
-	const column = columns.find((candidate) => candidate.index === sort.column);
-	if (!column) return [...rows];
-
-	const compare = comparator(column.type, sort.descending);
 	// Sorting a copy of the *indexes*, so the document is untouched, and falling
-	// back to file order on a tie, so equal rows keep the order they were
-	// written in rather than whichever one the engine happens to prefer.
+	// back to file order once every key has tied, so equal rows keep the order
+	// they were written in rather than whichever one the engine happens to prefer.
 	return [...rows].sort((a, b) => {
-		const result = compare(cellValue(doc, a, sort.column), cellValue(doc, b, sort.column));
-		return result !== 0 ? result : a - b;
+		for (const key of keys) {
+			const result = key.compare(cellValue(doc, a, key.index), cellValue(doc, b, key.index));
+			if (result !== 0) return result;
+		}
+		return a - b;
 	});
 }
 
@@ -165,11 +177,84 @@ export function sortedOrder(doc: CsvDocument, state: ViewState): number[] {
 	return sortRows(doc, columns, state, rows);
 }
 
-/** The three states a header cycles through: off → ascending → descending → off. */
-export function nextSort(current: SortState | null, column: number): SortState | null {
-	if (!current || current.column !== column) return { column, descending: false };
-	if (!current.descending) return { column, descending: true };
-	return null;
+/**
+ * What a header click does.
+ *
+ * A plain click means "sort by this", and cycles ascending → descending → off on
+ * a column that is already the whole sort. `extend` — Shift-click — means "and
+ * then by this": it appends a column, cycles one that is already in the chain,
+ * and drops it on the third click, so a chain is taken apart the same way it was
+ * built. Neither ever leaves a column in the list twice.
+ */
+export function nextSort(current: readonly SortState[], column: number, extend = false): SortState[] {
+	const at = current.findIndex((entry) => entry.column === column);
+	const entry = at < 0 ? undefined : current[at];
+
+	if (!extend) {
+		if (current.length === 1 && entry) return entry.descending ? [] : [{ column, descending: true }];
+		return [{ column, descending: false }];
+	}
+
+	if (!entry) return [...current, { column, descending: false }];
+	if (entry.descending) return current.filter((_, index) => index !== at);
+	return current.map((item, index) => (index === at ? { column, descending: true } : item));
+}
+
+/**
+ * Adds a column to the end of the sort, or, if it is already in it, sets its
+ * direction where it stands. A column appears in the chain at most once: the
+ * second appearance could never break a tie the first one did not.
+ */
+export function addToSort(sort: readonly SortState[], column: number, descending: boolean): SortState[] {
+	const at = sort.findIndex((entry) => entry.column === column);
+	if (at < 0) return [...sort, { column, descending }];
+	return sort.map((entry, index) => (index === at ? { column, descending } : entry));
+}
+
+/** Where a column sits in the sort, and which way — for the arrow in its header. */
+export function sortRank(sort: readonly SortState[], column: number): { position: number; descending: boolean } | null {
+	const at = sort.findIndex((entry) => entry.column === column);
+	const entry = at < 0 ? undefined : sort[at];
+	return entry ? { position: at, descending: entry.descending } : null;
+}
+
+/**
+ * Keeps a sort pointing at the column it was made on when the columns move.
+ *
+ * A sort names a column by its index in the document, so inserting, deleting or
+ * moving a column silently re-points it at whatever now holds that index. With
+ * one sort column that was a rare surprise; with a chain of them it is a
+ * different table.
+ */
+export function remapSort(sort: readonly SortState[], move: (index: number) => number | null): SortState[] {
+	const remapped: SortState[] = [];
+	for (const entry of sort) {
+		const column = move(entry.column);
+		// A column that has gone takes its place in the chain with it, and a
+		// duplicate would make the second one dead weight.
+		if (column === null || remapped.some((kept) => kept.column === column)) continue;
+		remapped.push({ column, descending: entry.descending });
+	}
+	return remapped;
+}
+
+/** The index a column ends up at once the column at `removed` is gone. */
+export function afterDelete(removed: number): (index: number) => number | null {
+	return (index) => (index === removed ? null : index > removed ? index - 1 : index);
+}
+
+/** The index a column ends up at once the column at `from` has moved to `to`. */
+export function afterMove(from: number, to: number): (index: number) => number | null {
+	return (index) => {
+		if (index === from) return to;
+		if (from < to) return index > from && index <= to ? index - 1 : index;
+		return index >= to && index < from ? index + 1 : index;
+	};
+}
+
+/** The index a column ends up at once a new column is inserted at `at`. */
+export function afterInsert(at: number): (index: number) => number | null {
+	return (index) => (index >= at ? index + 1 : index);
 }
 
 /**

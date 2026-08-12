@@ -82,9 +82,14 @@ export function parseViewState(raw: unknown): StoredViewState {
 	const state = toStored(emptyViewState());
 	if (!isRecord(raw)) return state;
 
+	// An array now, one object before 0.2.0. The old shape is still read, because
+	// the alternative is every file somebody had sorted opening unsorted once.
 	const sort = raw.sort;
-	if (isRecord(sort) && typeof sort.column === 'number' && sort.column >= 0) {
-		state.sort = { column: Math.floor(sort.column), descending: sort.descending === true };
+	for (const entry of Array.isArray(sort) ? sort : [sort]) {
+		if (!isRecord(entry) || typeof entry.column !== 'number' || entry.column < 0) continue;
+		const column = Math.floor(entry.column);
+		if (state.sort.some((kept) => kept.column === column)) continue;
+		state.sort.push({ column, descending: entry.descending === true });
 	}
 
 	if (isRecord(raw.filters)) {
@@ -112,7 +117,7 @@ export function parseViewState(raw: unknown): StoredViewState {
 
 export function toStored(state: ViewState): StoredViewState {
 	return {
-		sort: state.sort,
+		sort: state.sort.map((entry) => ({ ...entry })),
 		filters: { ...state.filters },
 		pinned: state.pinned,
 		types: { ...state.types },
@@ -125,7 +130,7 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 	if (!stored) return state;
 	return {
 		search: '',
-		sort: stored.sort,
+		sort: stored.sort.map((entry) => ({ ...entry })),
 		filters: { ...stored.filters },
 		pinned: stored.pinned,
 		types: { ...stored.types },
@@ -136,7 +141,7 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 /** True when a state says nothing — worth not storing at all. */
 export function isDefaultState(state: StoredViewState): boolean {
 	return (
-		state.sort === null &&
+		state.sort.length === 0 &&
 		state.pinned === 0 &&
 		Object.keys(state.filters).length === 0 &&
 		Object.keys(state.types).length === 0 &&

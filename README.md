@@ -72,6 +72,10 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Sort** by any column, ascending or descending, in memory only. Numbers sort as numbers,
   dates as dates, and empty cells always sink to the bottom in both directions — an empty
   cell is a missing value, not a small one.
+- **Sort by several columns at once.** `Shift`-click a second header for "by status, then by
+  year"; each header shows which pass it is. Every column keeps its own type, so a text column
+  and a number column in the same sort each behave the way they should. The column menu spells
+  the same thing out for anyone not holding a keyboard.
 - **Write that order into the file** when you want it kept, with the button that appears
   beside the sort. Every row is reordered, including any the filter is hiding — the button
   persists an ordering and never removes a row. The sort clears afterwards, because the file

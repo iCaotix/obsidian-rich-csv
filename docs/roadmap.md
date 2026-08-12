@@ -53,13 +53,6 @@ columns, computed from the *filtered* rows. Read-only, never written, never a
 formula in the file. The single most common thing a table gets asked to do that
 this one cannot.
 
-### 1.4 Multi-column sort
-
-Sort by status, then by year. The comparator composition is trivial; the UI for
-"which columns, in which order" is the whole cost, and the current one-click
-header cycle is what makes the common case pleasant. Probably `Shift`-click to
-add a column to the sort.
-
 ---
 
 ## 2. Needs a decision first

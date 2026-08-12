@@ -38,9 +38,23 @@ describe('parseData', () => {
 
 describe('parseViewState', () => {
 	test('an unusable sort is no sort', () => {
-		assert.equal(parseViewState({ sort: { column: -1 } }).sort, null);
-		assert.equal(parseViewState({ sort: 'desc' }).sort, null);
-		assert.deepEqual(parseViewState({ sort: { column: 3 } }).sort, { column: 3, descending: false });
+		assert.deepEqual(parseViewState({ sort: { column: -1 } }).sort, []);
+		assert.deepEqual(parseViewState({ sort: 'desc' }).sort, []);
+		assert.deepEqual(parseViewState({ sort: [{ column: 0 }, 'nonsense'] }).sort, [{ column: 0, descending: false }]);
+	});
+
+	test('a sort written by 0.1.x is still read', () => {
+		// One object, not a list. Files people had sorted stay sorted across the
+		// upgrade rather than opening in file order once.
+		assert.deepEqual(parseViewState({ sort: { column: 3 } }).sort, [{ column: 3, descending: false }]);
+	});
+
+	test('a chain keeps its order, and no column twice', () => {
+		const raw = { sort: [{ column: 2, descending: true }, { column: 0 }, { column: 2 }] };
+		assert.deepEqual(parseViewState(raw).sort, [
+			{ column: 2, descending: true },
+			{ column: 0, descending: false },
+		]);
 	});
 
 	test('empty filters are dropped rather than stored', () => {

@@ -20,8 +20,19 @@ import type { ColumnType } from '../csv/types.ts';
 import { confirm, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
-import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { buildModel, isFiltering, nextSort, sortedOrder } from './viewModel.ts';
+import type { Column, SortState, TableModel, ViewState } from './viewModel.ts';
+import {
+	addToSort,
+	afterDelete,
+	afterInsert,
+	afterMove,
+	buildModel,
+	isFiltering,
+	nextSort,
+	remapSort,
+	sortRank,
+	sortedOrder,
+} from './viewModel.ts';
 
 /**
  * The table.
@@ -136,7 +147,7 @@ export class TableGrid {
 		this.model = this.doc ? buildModel(this.doc, this.state) : { columns: [], visible: [], total: 0 };
 		// A button that appears the moment there is something for it to do, and is
 		// absent the rest of the time, rather than a permanently greyed-out one.
-		this.writeSortEl.toggleClass('is-hidden', this.state.sort === null || this.host.readOnly);
+		this.writeSortEl.toggleClass('is-hidden', this.state.sort.length === 0 || this.host.readOnly);
 		this.renderNotice();
 		this.renderColumns();
 		this.renderHead();
@@ -322,9 +333,13 @@ export class TableGrid {
 			const name = label.createSpan({ cls: 'rich-csv-header-name', text: column.name || `Column ${column.index + 1}` });
 			if (!column.name) name.addClass('is-unnamed');
 
-			if (sort && sort.column === column.index) {
+			const rank = sortRank(sort, column.index);
+			if (rank) {
 				const arrow = label.createSpan({ cls: 'rich-csv-sort' });
-				setIcon(arrow, sort.descending ? 'lucide-arrow-down' : 'lucide-arrow-up');
+				setIcon(arrow, rank.descending ? 'lucide-arrow-down' : 'lucide-arrow-up');
+				// The number is what makes a two-column sort readable at a glance, and
+				// with one column there is no order to state.
+				if (sort.length > 1) arrow.createSpan({ cls: 'rich-csv-sort-rank', text: String(rank.position + 1) });
 			}
 
 			// Everything the column menu holds — pinning, the type override, insert,
@@ -374,7 +389,9 @@ export class TableGrid {
 				this.columnMenu(event, column);
 				return;
 			}
-			this.applySort(nextSort(this.state.sort, column.index));
+			// Shift adds the column to the sort instead of replacing it, which is what
+			// every table that has ever had a second sort column uses.
+			this.applySort(nextSort(this.state.sort, column.index, event.shiftKey));
 		});
 
 		component.registerDomEvent(this.headEl, 'contextmenu', (event: MouseEvent) => {
@@ -737,16 +754,22 @@ export class TableGrid {
 			describeDelimiter(doc.delimiter),
 		];
 
-		const sort = this.state.sort;
-		if (sort) {
-			const column = this.model.columns.find((candidate) => candidate.index === sort.column);
-			if (column) {
-				const name = column.name || `column ${column.index + 1}`;
-				parts.push(`sorted by ${name} ${sort.descending ? '↓' : '↑'} — view only, the file keeps its order`);
-			}
-		}
+		const sort = this.describeSort();
+		if (sort) parts.push(`sorted by ${sort} — view only, the file keeps its order`);
 
 		this.statusEl.setText(parts.join(' · '));
+	}
+
+	/** "status ↑, then year ↓", or null when nothing is sorted. */
+	private describeSort(): string | null {
+		const parts: string[] = [];
+		for (const entry of this.state.sort) {
+			const column = this.model.columns.find((candidate) => candidate.index === entry.column);
+			if (!column) continue;
+			parts.push(`${column.name || `column ${column.index + 1}`} ${entry.descending ? '↓' : '↑'}`);
+		}
+		if (parts.length === 0) return null;
+		return parts.join(', then ');
 	}
 
 	// ----------------------------------------------------------- interaction
@@ -1005,23 +1028,53 @@ export class TableGrid {
 	private columnMenu(event: MouseEvent, column: Column): void {
 		const menu = new Menu();
 		const sort = this.state.sort;
+		const rank = sortRank(sort, column.index);
+		const only = sort.length === 1 && rank !== null;
 
 		menu.addItem((item) =>
 			item
 				.setTitle('Sort ascending')
 				.setIcon('lucide-arrow-up')
-				.setChecked(sort?.column === column.index && !sort.descending)
-				.onClick(() => this.applySort({ column: column.index, descending: false })),
+				.setChecked(only && rank !== null && !rank.descending)
+				.onClick(() => this.applySort([{ column: column.index, descending: false }])),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle('Sort descending')
 				.setIcon('lucide-arrow-down')
-				.setChecked(sort?.column === column.index && sort.descending)
-				.onClick(() => this.applySort({ column: column.index, descending: true })),
+				.setChecked(only && rank !== null && rank.descending)
+				.onClick(() => this.applySort([{ column: column.index, descending: true }])),
 		);
-		if (sort) {
-			menu.addItem((item) => item.setTitle('Clear sort').setIcon('lucide-x').onClick(() => this.applySort(null)));
+
+		// The Shift-click equivalents, spelled out — the gesture is not discoverable
+		// and on a phone it does not exist at all. Only offered once there is a sort
+		// for this column to come after.
+		if (sort.length > 0 && (!rank || rank.position > 0 || sort.length > 1)) {
+			menu.addItem((item) =>
+				item
+					.setTitle('Then by this, ascending')
+					.setIcon('lucide-corner-down-right')
+					.setChecked(rank !== null && rank.position > 0 && !rank.descending)
+					.onClick(() => this.applySort(addToSort(sort, column.index, false))),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle('Then by this, descending')
+					.setIcon('lucide-corner-down-right')
+					.setChecked(rank !== null && rank.position > 0 && rank.descending)
+					.onClick(() => this.applySort(addToSort(sort, column.index, true))),
+			);
+		}
+		if (rank && sort.length > 1) {
+			menu.addItem((item) =>
+				item
+					.setTitle('Remove from sort')
+					.setIcon('lucide-minus')
+					.onClick(() => this.applySort(sort.filter((entry) => entry.column !== column.index))),
+			);
+		}
+		if (sort.length > 0) {
+			menu.addItem((item) => item.setTitle('Clear sort').setIcon('lucide-x').onClick(() => this.applySort([])));
 		}
 
 		// Flat rather than a submenu: `setSubmenu` is newer than this plugin's
@@ -1116,7 +1169,7 @@ export class TableGrid {
 		const menu = new Menu();
 		const rows = this.selection.size > 1 && this.selection.has(rowIndex) ? [...this.selection] : [rowIndex];
 
-		if (this.state.sort || isFiltering(this.state)) {
+		if (this.state.sort.length > 0 || isFiltering(this.state)) {
 			// "Above" and "below" mean above and below *in the file*, which with a
 			// sort or a filter on is not what the screen is showing.
 			menu.addItem((item) => item.setTitle('Above and below mean in the file').setDisabled(true));
@@ -1168,11 +1221,9 @@ export class TableGrid {
 	 */
 	private async writeSortToFile(): Promise<void> {
 		const doc = this.doc;
-		const sort = this.state.sort;
-		if (this.host.readOnly || !doc || !sort) return;
+		const description = this.describeSort();
+		if (this.host.readOnly || !doc || !description) return;
 
-		const column = this.model.columns.find((candidate) => candidate.index === sort.column);
-		const name = column?.name || `column ${sort.column + 1}`;
 		const order = sortedOrder(doc, this.state);
 
 		if (this.host.settings.confirmDestructive) {
@@ -1180,7 +1231,7 @@ export class TableGrid {
 			const ok = await confirm(this.host.app, {
 				title: 'Write this sort into the file',
 				message:
-					`${this.model.total} rows will be written in ${name} ${sort.descending ? 'descending' : 'ascending'} order. ` +
+					`${this.model.total} rows will be written in this order: ${description}. ` +
 					(hidden > 0
 						? `The ${hidden} rows the filter is hiding are sorted too, not removed. `
 						: '') +
@@ -1192,7 +1243,7 @@ export class TableGrid {
 
 		if (!reorderRows(doc, order)) {
 			new Notice('The file is already in that order.');
-			this.applySort(null);
+			this.applySort([]);
 			return;
 		}
 
@@ -1203,11 +1254,11 @@ export class TableGrid {
 		this.anchor = null;
 
 		this.host.onDocumentChange();
-		this.applySort(null);
-		new Notice(`Rows written in ${name} order.`);
+		this.applySort([]);
+		new Notice(`Rows written in ${description} order.`);
 	}
 
-	private applySort(sort: ViewState['sort']): void {
+	private applySort(sort: SortState[]): void {
 		this.state.sort = sort;
 		this.host.onViewStateChange();
 		this.render();
@@ -1239,7 +1290,11 @@ export class TableGrid {
 		const name = await prompt(this.host.app, { title: 'New column', label: 'Header', cta: 'Insert' });
 		if (name === null) return;
 		insertColumn(doc, index, name);
+		// A sort names a column by its position, and everything from here rightwards
+		// just moved one along.
+		this.state.sort = remapSort(this.state.sort, afterInsert(index));
 		this.host.onDocumentChange();
+		this.host.onViewStateChange();
 		this.render();
 	}
 
@@ -1250,7 +1305,9 @@ export class TableGrid {
 
 	private moveColumnTo(from: number, to: number): void {
 		if (this.host.readOnly || !this.doc || !moveColumn(this.doc, from, to)) return;
+		this.state.sort = remapSort(this.state.sort, afterMove(from, to));
 		this.host.onDocumentChange();
+		this.host.onViewStateChange();
 		this.render();
 	}
 
@@ -1285,7 +1342,9 @@ export class TableGrid {
 
 		if (!deleteColumn(doc, column.index)) return;
 		if (this.state.pinned > column.index) this.state.pinned--;
-		if (this.state.sort?.column === column.index) this.state.sort = null;
+		// The deleted column drops out of the sort; the ones after it keep their
+		// place in the chain at their new index.
+		this.state.sort = remapSort(this.state.sort, afterDelete(column.index));
 		this.active = null;
 		this.host.onDocumentChange();
 		this.host.onViewStateChange();

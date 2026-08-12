@@ -86,6 +86,12 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
 - **Filter** per column and **search** across all of them at once. The filters are remembered
   per file; the search is not, because a search is a question you are asking now rather than a
   setting. Neither goes anywhere near your data.
+- **Filter by more than a word.** A filter box that opens with a comparison is an expression:
+  `> 80`, `< 2026-01-01`, `= done`, `!= done`, the range `10..20` — open at either end, `80..`
+  and `..80` — `is empty`, `is not empty`, `!done` for "does not contain", and `/^a.*z$/` for a
+  pattern. Join them with `and`, `or` or a comma, and quote a value that contains one of those.
+  A box that opens with anything else is still plain text to look for, so `Smith, John` and
+  `black and white` mean themselves.
 - **Edit cells** by double-clicking, or by typing on a selected one. Arrow keys move, `Enter`
   commits and drops down, `Tab` commits and moves right, `Escape` reverts, `Delete` clears.
   On a phone one tap starts the edit, in the cell, with the row kept in view as the keyboard

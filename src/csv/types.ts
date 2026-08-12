@@ -173,8 +173,17 @@ function fallback(a: string, b: string, left: unknown, right: unknown): number {
  */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+/**
+ * The collator's verdict on its own: two values differing only in case or in an
+ * accent are *equal*. That is what a filter's `=` means by equal — `= done`
+ * finds `Done` — and it is why the sort does not stop here.
+ */
+export function compareTextLoosely(a: string, b: string): number {
+	return collator.compare(a, b);
+}
+
 function compareText(a: string, b: string): number {
-	const result = collator.compare(a, b);
+	const result = compareTextLoosely(a, b);
 	// Ties under `sensitivity: base` are still different strings; order them so
 	// the sort is stable across runs rather than left to the engine.
 	return result !== 0 ? result : (a < b ? -1 : a > b ? 1 : 0);

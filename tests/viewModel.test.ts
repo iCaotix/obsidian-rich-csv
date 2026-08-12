@@ -129,6 +129,15 @@ describe('buildModel', () => {
 		assert.deepEqual(buildModel(doc, state({ filters: { status: 'o', title: 'Zulu' } })).visible, [1]);
 	});
 
+	// The language itself is filter.test.ts; this is that it reaches the table,
+	// computed columns and all.
+	test('a filter can be an expression', () => {
+		const doc = parseCsv(FILE);
+		assert.deepEqual(buildModel(doc, state({ filters: { year: '> 2000' } })).visible, [2]);
+		assert.deepEqual(buildModel(doc, state({ filters: { year: '1900..2000' } })).visible, [1]);
+		assert.deepEqual(buildModel(doc, state({ filters: { year: 'is empty' } })).visible, [3]);
+	});
+
 	test('the search is an OR across the whole row', () => {
 		const doc = parseCsv(FILE);
 		assert.deepEqual(buildModel(doc, state({ search: '2011' })).visible, [2]);
@@ -379,5 +388,11 @@ describe('isFiltering', () => {
 		assert.equal(activeFilters(state()), 0);
 		assert.equal(activeFilters(state({ search: 'x' })), 0);
 		assert.equal(activeFilters(state({ filters: { a: 'x', b: '  ', c: 'y' } })), 2);
+	});
+
+	test('a half-typed expression is not filtering, so nothing claims it is', () => {
+		assert.equal(activeFilters(state({ filters: { a: '>' } })), 0);
+		assert.equal(isFiltering(state({ filters: { a: '> ' } })), false);
+		assert.equal(isFiltering(state({ filters: { a: '> 80' } })), true);
 	});
 });

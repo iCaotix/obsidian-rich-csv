@@ -20,6 +20,7 @@ import type { ColumnType } from '../csv/types.ts';
 import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
+import { compileFilter } from './filter.ts';
 import type { Summary } from './summary.ts';
 import { NUMERIC_SUMMARIES, SUMMARIES, SUMMARY_NAMES, summarize } from './summary.ts';
 import type { Column, SortState, TableModel, ViewState } from './viewModel.ts';
@@ -70,6 +71,15 @@ const RESIZE_SLOP = 5;
 const LONG_PRESS_MS = 500;
 /** How far it may drift in that time and still be a press rather than a scroll. */
 const LONG_PRESS_SLOP = 10;
+
+/** The whole filter language, in the one place somebody would look for it. */
+const FILTER_HELP = [
+	'Text to look for, or an expression:',
+	'> 80 · >= 80 · < 2026-01-01 · = done · != done',
+	'10..20 · 2026-01-01..2026-06-30 · 80.. · ..80',
+	'is empty · is not empty · /^a.*z$/ · !done',
+	'Join them with and, or, or a comma. Quote a value with one of those in it.',
+].join('\n');
 
 export interface GridHost {
 	readonly app: App;
@@ -444,7 +454,23 @@ export class TableGrid {
 			});
 			input.dataset['col'] = String(column.index);
 			input.value = this.state.filters[column.key] ?? '';
+			this.markFilter(input);
 		}
+	}
+
+	/**
+	 * What the box is doing, said on the box itself.
+	 *
+	 * The help is on every filter box because a filter box is where somebody
+	 * wonders whether `> 80` would work, and there is nowhere else to put it — the
+	 * row is a row of unlabelled inputs by design. An expression that cannot be
+	 * read filters nothing rather than emptying the table, so the box has to say
+	 * that too, or the answer to a typo is a table that ignores you.
+	 */
+	private markFilter(input: HTMLInputElement): void {
+		const problem = compileFilter(input.value).problem;
+		input.toggleClass('is-invalid', problem !== null);
+		setTooltip(input, problem ? `${problem}\nThis filter is not being applied.` : FILTER_HELP);
 	}
 
 	private delegateHead(): void {
@@ -478,6 +504,7 @@ export class TableGrid {
 			if (!column || !target.instanceOf(HTMLInputElement)) return;
 			if (target.value === '') delete this.state.filters[column.key];
 			else this.state.filters[column.key] = target.value;
+			this.markFilter(target);
 			this.host.onViewStateChange();
 			// Rows only: re-rendering the head would take focus out of the box
 			// currently being typed into.

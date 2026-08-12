@@ -2,6 +2,8 @@ import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount, columnKey, headerValues } from '../csv/document.ts';
 import type { ColumnType, Comparator, ResolvedType } from '../csv/types.ts';
 import { comparator, inferColumnType } from '../csv/types.ts';
+import type { CellTest } from './filter.ts';
+import { compileFilter } from './filter.ts';
 import type { Formula, FormulaValue } from './formula.ts';
 import { FormulaError, evaluate, formatValue, parseFormula } from './formula.ts';
 import type { Summary } from './summary.ts';
@@ -299,10 +301,13 @@ export function filterRows(
 	values: TableValues = new TableValues(doc, columns),
 ): number[] {
 	const search = state.search.trim().toLowerCase();
-	const filters: { column: Column; needle: string }[] = [];
+	// Compiled once per column rather than once per cell: a filter box holds an
+	// expression as often as a word now, and parsing it per row would be parsing
+	// it a hundred thousand times.
+	const filters: { column: Column; test: CellTest }[] = [];
 	for (const column of columns) {
-		const needle = (state.filters[column.key] ?? '').trim().toLowerCase();
-		if (needle) filters.push({ column, needle });
+		const test = compileFilter(state.filters[column.key] ?? '').test;
+		if (test) filters.push({ column, test });
 	}
 
 	if (!search && filters.length === 0) return [...rows];
@@ -310,7 +315,7 @@ export function filterRows(
 	return rows.filter((row) => {
 		// Column filters are an AND: each one narrows what the previous left.
 		for (const filter of filters) {
-			if (!values.text(row, filter.column).toLowerCase().includes(filter.needle)) return false;
+			if (!filter.test(values.text(row, filter.column))) return false;
 		}
 		if (!search) return true;
 		// The search is an OR across the row: a hit anywhere keeps it.
@@ -454,10 +459,14 @@ export function isFiltering(state: ViewState): boolean {
 }
 
 /**
- * How many column filters have something in them. The search box is not one of
+ * How many column filters are hiding something. The search box is not one of
  * them — it is in front of you and says what it is doing, whereas a filter can
  * be hiding half the file from behind a collapsed filter row.
+ *
+ * A box holding an expression that cannot be read yet — `>` with nothing after
+ * it — is not counted: nothing is being hidden, and the icon that lights up to
+ * say "something is filtered" would be lying.
  */
 export function activeFilters(state: ViewState): number {
-	return Object.values(state.filters).filter((value) => value.trim() !== '').length;
+	return Object.values(state.filters).filter((value) => compileFilter(value).test !== null).length;
 }

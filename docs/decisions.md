@@ -10,6 +10,43 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — A filter is an expression only when it opens like one
+
+`> 80` in a filter box now means what it looks like, along with `10..20`,
+`= done`, `!= done`, `is empty`, `!done`, `/^a.*z$/`, and any of those joined by
+`and`, `or` or a comma. What decides between that and the substring search the
+box has always been is the **first character**: a comparison sign, a `!`, a range
+of numbers or dates, `is empty`, or a `/pattern/`. Anything else is text to look
+for, exactly as before.
+
+That rule is the whole design. The alternative — parse everything, fall back to
+text when it fails — makes `Smith, John` and `black and white` and `Wait...` into
+questions about the parser rather than about the data, and the failure is silent:
+a filter that quietly means something else. With the rule, the connectives only
+exist inside an expression, and a value that needs one can be quoted: `= "black
+and white"`.
+
+Two things follow from it that are worth stating on their own.
+
+**What is typed decides the kind of comparison, not the column's type.** `> 80`
+is a question about numbers and `< 2026-01-01` one about dates, so a cell that is
+not a number is not below 80 and not above it — it does not match at all. Letters
+sort after digits, so the alternative is `> 80` quietly keeping every cell
+reading `ask us`. The same goes for an empty cell: a value nobody filled in is
+not a small one, so it matches no comparison at all, not even `!= done`.
+`is empty` is how to ask for those rows, and `is empty or != done` for both.
+
+**A box that cannot be read yet filters nothing.** `>` on its own, `= "unclosed`,
+`10 and` — all of them leave the table alone rather than emptying it halfway
+through a keystroke, and the toolbar's filter icon does not light up for them
+either. Only something that will never parse — a broken `/pattern/` — marks the
+box, and even then it filters nothing rather than everything.
+
+The expression is stored as the text that was typed, so it is the same view
+state a substring filter always was, and a filter written on a phone survives a
+sync to a version of this plugin that has never heard of expressions: it reads it
+back as a piece of text to look for, and finds nothing rather than breaking.
+
 ## 2026-08-12 — A formula lives beside the file, not in the plugin's data
 
 `books.csv` gets `books.csv.formulas.json` next to it, holding the derived

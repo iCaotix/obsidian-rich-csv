@@ -17,7 +17,7 @@ import {
 } from '../csv/model.ts';
 import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
-import { confirm, editCell, formulaPrompt, prompt } from '../modals.ts';
+import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
 import type { Summary } from './summary.ts';
@@ -565,8 +565,20 @@ export class TableGrid {
 	 * The window of rows that fills the viewport, recomputed after a scroll or a
 	 * resize. Without the resize half, making a pane taller leaves blank space
 	 * under the last rendered row until something scrolls.
+	 *
+	 * On a phone the keyboard opening is a resize, and it arrives *after* the tap
+	 * that started the edit: the table area is suddenly a few rows tall and the
+	 * row being typed into can be below the bottom of it. So while a cell is being
+	 * edited the resize moves that row back into view instead — the window itself
+	 * is left alone, as everywhere else during an edit, and catches up after.
 	 */
 	onResize(): void {
+		const editing = this.editing;
+		if (editing) {
+			const position = this.model.visible.indexOf(editing.row);
+			if (position >= 0) this.scrollIntoView(position);
+			return;
+		}
 		this.refreshWindow();
 	}
 
@@ -1091,7 +1103,10 @@ export class TableGrid {
 		else if (top + height > viewBottom) {
 			this.scrollEl.scrollTop = top + height + headHeight + footHeight - this.scrollEl.clientHeight;
 		} else if (position < this.windowStart || position >= this.windowEnd) {
-			this.renderBody();
+			// Not while editing: the row being edited is by definition rendered, so
+			// this cannot be it, and a rebuild would take the editor with it.
+			if (this.editing) this.bodyStale = true;
+			else this.renderBody();
 		}
 	}
 
@@ -1107,14 +1122,6 @@ export class TableGrid {
 		if (target?.computed) {
 			this.setActive(row, column);
 			new Notice('This column is computed. Edit its formula from the column menu.');
-			return;
-		}
-
-		// On a phone the edit happens in a dialog rather than in the cell. See
-		// `editInDialog`: an input focused inside this view brings up the software
-		// keyboard, and the view's box collapses while it is up.
-		if (Platform.isMobile) {
-			void this.editInDialog(row, column, initial);
 			return;
 		}
 
@@ -1155,37 +1162,6 @@ export class TableGrid {
 		input.addEventListener('input', grow);
 		input.addEventListener('keydown', (event) => this.onEditorKey(event, row, column));
 		input.addEventListener('blur', () => this.commitEdit());
-	}
-
-	/**
-	 * The mobile cell editor.
-	 *
-	 * The in-cell textarea cannot be used on a phone. Focusing it opens the
-	 * software keyboard, and while that keyboard is up this view's box shrinks to
-	 * a couple of hundred pixels — the table area collapses to nothing, so the
-	 * cell being edited, and the editor in it, are simply not on screen any more.
-	 * Not scrolled off: gone, with the toolbar and the status bar left sitting on
-	 * top of each other.
-	 *
-	 * A modal is the one text box on mobile Obsidian that is laid out against the
-	 * app rather than against a view, which is why every dialog the app itself
-	 * puts up works with the keyboard. So the phone gets a dialog holding one
-	 * cell, and whatever the layout does underneath it happens out of sight and
-	 * is over by the time the dialog closes.
-	 */
-	private async editInDialog(row: number, column: number, initial?: string): Promise<void> {
-		const doc = this.doc;
-		if (!doc) return;
-
-		this.setActive(row, column);
-		const target = this.model.columns.find((candidate) => candidate.index === column);
-		const value = await editCell(this.host.app, {
-			title: target?.name || `Column ${column + 1}`,
-			where: `Row ${row} in the file`,
-			value: initial ?? cellValue(doc, row, column),
-		});
-		if (value === null) return;
-		this.writeCell(row, column, value);
 	}
 
 	private onEditorKey(event: KeyboardEvent, row: number, column: number): void {

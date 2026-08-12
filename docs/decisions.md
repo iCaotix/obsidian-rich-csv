@@ -124,38 +124,41 @@ appearance could never break a tie the first one did not.
 Old data is still read: a `sort` that is one object rather than a list is the
 0.1.x shape, and files somebody had sorted stay sorted across the upgrade.
 
-## 2026-08-12 — On a phone, a cell is edited in a dialog
+## 2026-08-12 — A floor under the table, and the phone's own answer for the bottom
 
 Tapping a cell on Android moved the view up and cleared the edit. The first fix
 was a scroll-handler guard, described below, and it was a real bug but not this
 one. What is actually happening is visible in the layout: with the software
 keyboard up, **this view's whole box shrinks to a couple of hundred pixels** —
 about what is left after subtracting the keyboard's height from the screen
-twice. The toolbar and the status bar take all of that between them, the table
-area collapses to zero, and the cell being edited is not scrolled off screen but
-gone, with the editor inside it.
+twice. The toolbar and the status bar take all of that between them and the table
+area collapses to zero, so whatever was being typed into is not scrolled off
+screen but gone.
 
-No amount of CSS inside a box that is not there can fix that. So on mobile the
-in-cell editor is not used at all: a tap opens a modal holding that one cell. A
-modal is the one text box on mobile Obsidian laid out against the *app* rather
-than against a view, which is why every dialog the app itself puts up works with
-the keyboard. Whatever the layout does underneath it now happens out of sight,
-and is over by the time the dialog closes.
-
-The desktop keeps the in-cell editor. There is no keyboard to make room for
-there, and typing straight into the grid is the whole feel of a spreadsheet.
-
-The same keyboard is why that dialog's buttons are **above** its text box, where
-no other dialog here puts them. It covers the bottom of the screen, and a Save
-button under the textarea is a Save button under the keyboard.
-
-What is left of the box still matters for the search and filter boxes, which are
-inputs inside this view and cannot become dialogs without losing the point of
-them. So the table area has a floor, counted in rows rather than in pixels,
-because the header is inside it: five rows, six when the filter row is showing.
-A floor that only covered the header left the filter row sitting on an empty
-table — a filter box showing nothing being filtered. The status bar is what gets
+The fix is a floor under the table area, counted in rows rather than in pixels
+because the header is inside it: five rows, six when the filter row is showing. A
+floor that only covered the header left the filter row sitting on an empty table
+— a filter box showing nothing being filtered. The status bar is what gets
 clipped instead, which is the right thing to lose.
+
+That floor holds for anything in the view that takes the keyboard, so the cell
+editor stays **in the cell** on a phone as it is everywhere else. There was a
+modal for it in between, on the reasoning that a dialog is laid out against the
+app rather than against a view; it is gone. Typing straight into the grid is the
+whole feel of a spreadsheet, and it is worth more than a dialog that solved a
+problem the floor already solves. What the phone does need is a scroll: the
+keyboard opening is a resize that arrives after the tap, so the row being edited
+is put back in view when it does.
+
+The other end of the same box is the navigation bar, which floats *over* the
+bottom of the view rather than taking space from it — so the summary row and the
+status bar were underneath it. Obsidian publishes how much is covered as
+`--view-bottom-spacing`, which is the bar's height plus the home indicator when
+it floats and 0 when it is docked, and the app's own table view keeps clear of
+the bar with that same number. It is padding on the whole view, so the source
+textarea is clear of it too, and it is clamped at zero because the number goes
+negative while the keyboard is up: the bar slides off the bottom with the
+keyboard, and there is nothing left to avoid.
 
 ## 2026-08-12 — An open editor outranks the row window
 

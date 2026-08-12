@@ -549,43 +549,6 @@
 	margin-top: var(--size-4-4);
 }
 
-/*
- * The cell dialog's buttons sit above its text box, not below it. This dialog
- * only ever opens on a phone, and the software keyboard covers the bottom of the
- * screen: a Save button under the textarea is a Save button under the keyboard.
- * Sticky, so a long value scrolling inside the dialog does not carry them off.
- */
-.rich-csv-cell-actions {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	padding-bottom: var(--size-2-3);
-	background-color: var(--background-primary);
-}
-
-/* Between the two buttons: which cell this is, in the space they are not using. */
-.rich-csv-cell-where {
-	flex: 1 1 auto;
-	min-width: 0;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	text-align: center;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.rich-csv-cell-input {
-	width: 100%;
-	margin-bottom: var(--size-4-2);
-	font-family: inherit;
-	font-size: var(--font-ui-medium);
-	resize: vertical;
-}
-
 .rich-csv-formula-control {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -645,6 +608,25 @@
 
 /* ------------------------------------------------------------------- mobile */
 
+/*
+ * The phone's navigation bar floats *over* the bottom of the view instead of
+ * taking layout space from it, so the summary row and the status bar — both of
+ * which sit at the bottom by design — were underneath it.
+ *
+ * Obsidian says how much is covered. `--view-bottom-spacing` is the bar's height
+ * plus the home indicator when it floats, and 0 when it is docked and takes its
+ * own space; the app's own table view keeps clear of the bar with the same
+ * number. Asking beats measuring: the bar hides on scroll, moves with the
+ * keyboard and is a setting.
+ *
+ * On the whole view rather than the table, so the source textarea is clear of it
+ * too. `max()` because that number goes negative while the keyboard is up — the
+ * bar slides off the bottom of the screen with it, leaving nothing to avoid.
+ */
+.is-mobile .rich-csv-view {
+	padding-bottom: max(0px, var(--view-bottom-spacing, 0px));
+}
+
 .is-mobile .rich-csv-toolbar {
 	flex-wrap: wrap;
 }
@@ -695,12 +677,9 @@
  * A floor under the table area, for the state described in decisions.md: with
  * the software keyboard up, this view's box shrinks to a couple of hundred
  * pixels, and the toolbar and the status bar between them take all of it —
- * leaving no table at all.
- *
- * Editing does not go through that any more (it opens a dialog instead), but
- * the search and filter boxes are still inputs inside this view, and typing
- * into one with nothing left underneath is no way to search. The status bar is
- * clipped instead, which is the right thing to lose.
+ * leaving no table at all under whichever box is being typed into, be that a
+ * filter, the search, or a cell. The status bar is clipped instead, which is the
+ * right thing to lose.
  *
  * Counted in rows, and the header is inside this box: the floor has to cover the
  * header *and* leave room for rows under it, or the filter row lands on an empty

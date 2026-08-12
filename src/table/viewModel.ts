@@ -450,5 +450,14 @@ export function afterInsert(at: number): (index: number) => number | null {
  */
 export function isFiltering(state: ViewState): boolean {
 	if (state.search.trim() !== '') return true;
-	return Object.values(state.filters).some((value) => value.trim() !== '');
+	return activeFilters(state) > 0;
+}
+
+/**
+ * How many column filters have something in them. The search box is not one of
+ * them — it is in front of you and says what it is doing, whereas a filter can
+ * be hiding half the file from behind a collapsed filter row.
+ */
+export function activeFilters(state: ViewState): number {
+	return Object.values(state.filters).filter((value) => value.trim() !== '').length;
 }

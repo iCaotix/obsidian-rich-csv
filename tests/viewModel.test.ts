@@ -7,6 +7,7 @@ import { serializeCsv } from '../src/csv/serialize.ts';
 import type { SortState, ViewState } from '../src/table/viewModel.ts';
 import {
 	CELL_ERROR,
+	activeFilters,
 	addToSort,
 	afterDelete,
 	afterInsert,
@@ -370,5 +371,13 @@ describe('isFiltering', () => {
 		assert.equal(isFiltering(state({ filters: { a: '  ' } })), false);
 		// A sort hides nothing.
 		assert.equal(isFiltering(state({ sort: [desc(0), desc(1)] })), false);
+	});
+
+	test('activeFilters counts the column filters, and not the search', () => {
+		// What the toolbar's filter icon lights up for: a search box says what it
+		// is doing by being full, a collapsed filter row says nothing at all.
+		assert.equal(activeFilters(state()), 0);
+		assert.equal(activeFilters(state({ search: 'x' })), 0);
+		assert.equal(activeFilters(state({ filters: { a: 'x', b: '  ', c: 'y' } })), 2);
 	});
 });

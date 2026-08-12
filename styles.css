@@ -56,8 +56,13 @@
 	max-width: 340px;
 }
 
-.rich-csv-action.is-active {
-	color: var(--text-accent);
+/* The filter toggle wears this while any column filter is set: a filter can be
+   hiding most of the file from behind a filter row that is not even shown, and
+   the icon is the control that undoes it. `!important` because `clickable-icon`
+   sets its own colour on hover, and a filter being on outranks the pointer. */
+.rich-csv-action.is-active,
+.rich-csv-action.is-active:hover {
+	color: var(--text-accent) !important;
 }
 
 /* The write-order button is not there at all when there is no sort to write. */

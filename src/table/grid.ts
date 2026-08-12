@@ -25,6 +25,7 @@ import { NUMERIC_SUMMARIES, SUMMARIES, SUMMARY_NAMES, summarize } from './summar
 import type { Column, SortState, TableModel, ViewState } from './viewModel.ts';
 import {
 	CELL_ERROR,
+	activeFilters,
 	addToSort,
 	afterDelete,
 	afterInsert,
@@ -97,6 +98,8 @@ export class TableGrid {
 	private model: TableModel = emptyModel();
 
 	private searchEl!: HTMLInputElement;
+	/** The filter-row toggle, which also has to say when a filter is on. */
+	private filterEl!: HTMLElement;
 	/** Only shown while a sort is on: there is nothing to write otherwise. */
 	private writeSortEl!: HTMLElement;
 	private scrollEl!: HTMLElement;
@@ -158,6 +161,7 @@ export class TableGrid {
 		// A button that appears the moment there is something for it to do, and is
 		// absent the rest of the time, rather than a permanently greyed-out one.
 		this.writeSortEl.toggleClass('is-hidden', this.state.sort.length === 0 || this.host.readOnly);
+		this.renderFilterButton();
 		this.renderNotice();
 		this.renderColumns();
 		this.renderHead();
@@ -169,9 +173,29 @@ export class TableGrid {
 	/** Re-runs the filter and sort without touching the header, which may have focus in it. */
 	private renderRows(): void {
 		this.model = this.doc ? buildModel(this.doc, this.state) : this.model;
+		this.renderFilterButton();
 		this.renderBody();
 		this.renderFoot();
 		this.renderStatus();
+	}
+
+	/**
+	 * The toolbar's filter toggle, which is also where a filter announces itself.
+	 *
+	 * A filter can be hiding most of the file from behind a filter row that is
+	 * collapsed, and the status bar's "3 of 142 rows" is at the other end of the
+	 * view from the control that would undo it. The accent colour on the toggle
+	 * is what connects the two.
+	 */
+	private renderFilterButton(): void {
+		const count = activeFilters(this.state);
+		this.filterEl.toggleClass('is-active', count > 0);
+		if (count === 0) {
+			setTooltip(this.filterEl, 'Show a filter box under each header');
+			return;
+		}
+		const filters = count === 1 ? '1 column filter is set' : `${count} column filters are set`;
+		setTooltip(this.filterEl, this.showFilters ? filters : `${filters} — click to show them`);
 	}
 
 	focus(): void {
@@ -201,7 +225,7 @@ export class TableGrid {
 			this.renderRows();
 		});
 
-		this.iconButton(toolbar, 'lucide-list-filter', 'Show a filter box under each header', () => {
+		this.filterEl = this.iconButton(toolbar, 'lucide-list-filter', 'Show a filter box under each header', () => {
 			this.showFilters = !this.showFilters;
 			this.render();
 		});

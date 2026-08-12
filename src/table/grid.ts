@@ -20,6 +20,8 @@ import type { ColumnType } from '../csv/types.ts';
 import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { RichCsvSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
+import type { Summary } from './summary.ts';
+import { NUMERIC_SUMMARIES, SUMMARIES, SUMMARY_NAMES, summarize } from './summary.ts';
 import type { Column, SortState, TableModel, ViewState } from './viewModel.ts';
 import {
 	CELL_ERROR,
@@ -102,12 +104,15 @@ export class TableGrid {
 	private colgroupEl!: HTMLElement;
 	private headEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
+	/** The summary row. Present in the DOM even when empty of summaries. */
+	private footEl!: HTMLElement;
 	/** The "this file is empty" message, beside the table rather than in it. */
 	private emptyEl!: HTMLElement;
 	private statusEl!: HTMLElement;
 	private noticeEl!: HTMLElement;
 
 	private showFilters = false;
+	private showSummary = false;
 	private active: CellRef | null = null;
 	private readonly selection = new Set<number>();
 	/** The row a shift-click extends a selection from. */
@@ -141,6 +146,9 @@ export class TableGrid {
 		this.selection.clear();
 		this.anchor = null;
 		this.searchEl.value = state.search;
+		// A file that was left with summaries on comes back with them showing; one
+		// that was not keeps the extra row out of the way until it is asked for.
+		this.showSummary = Object.keys(state.summaries).length > 0;
 		this.render();
 	}
 
@@ -154,6 +162,7 @@ export class TableGrid {
 		this.renderColumns();
 		this.renderHead();
 		this.renderBody();
+		this.renderFoot();
 		this.renderStatus();
 	}
 
@@ -161,6 +170,7 @@ export class TableGrid {
 	private renderRows(): void {
 		this.model = this.doc ? buildModel(this.doc, this.state) : this.model;
 		this.renderBody();
+		this.renderFoot();
 		this.renderStatus();
 	}
 
@@ -204,6 +214,10 @@ export class TableGrid {
 		this.iconButton(toolbar, 'lucide-calculator', 'Add a column computed from the others', () => {
 			void this.addDerivedColumn();
 		});
+		this.iconButton(toolbar, 'lucide-sigma', 'Show a summary under each column', () => {
+			this.showSummary = !this.showSummary;
+			this.render();
+		});
 
 		// Labelled rather than an icon, and last in the toolbar. It is the one
 		// control here that changes the file rather than the view, it is only
@@ -222,6 +236,10 @@ export class TableGrid {
 		this.colgroupEl = this.tableEl.createEl('colgroup');
 		this.headEl = this.tableEl.createEl('thead');
 		this.bodyEl = this.tableEl.createEl('tbody');
+		// After the body in the DOM, and stuck to the bottom of the scroll container
+		// rather than to the end of the rows — a total you have to scroll to is a
+		// total you have to go looking for.
+		this.footEl = this.tableEl.createEl('tfoot');
 		// A sibling of the table rather than a row inside it. The table is only as
 		// wide as its columns add up to — 56px for a file with no columns at all —
 		// and a message in a cell of that table is a message clipped to that width.
@@ -234,6 +252,7 @@ export class TableGrid {
 
 		this.delegateHead();
 		this.delegateBody();
+		this.delegateFoot();
 	}
 
 	private iconButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): HTMLElement {
@@ -776,6 +795,101 @@ export class TableGrid {
 		return this.bodyEl.querySelector<HTMLElement>(`tr[data-row="${row}"] td[data-col="${column}"]`);
 	}
 
+	// ------------------------------------------------------------------ foot
+
+	/**
+	 * The summary row: a cell per column, showing whatever that column has been
+	 * asked for and inviting a choice when it has not.
+	 *
+	 * Computed from `model.visible`, which is the filtered rows — so a filter and
+	 * a sum are one action rather than three, and the number always describes the
+	 * table in front of you rather than the file behind it. The status bar already
+	 * says how many rows are being hidden, and the menu says it again.
+	 */
+	private renderFoot(): void {
+		this.footEl.empty();
+		this.footEl.toggleClass('is-hidden', !this.showSummary || this.model.columns.length === 0);
+		if (!this.showSummary || this.model.columns.length === 0) return;
+
+		const row = this.footEl.createEl('tr', { cls: 'rich-csv-summary-row' });
+		if (this.host.settings.showRowNumbers) {
+			const corner = row.createEl('th', { cls: 'rich-csv-summary-corner is-pinned is-pinned-start' });
+			setIcon(corner, 'lucide-sigma');
+			setTooltip(corner, isFiltering(this.state) ? 'Summaries count the rows the filter leaves' : 'Summaries');
+		}
+
+		for (const column of this.model.columns) {
+			const cell = row.createEl('th', { cls: 'rich-csv-summary' });
+			cell.dataset['col'] = String(column.index);
+			this.pin(cell, column.index);
+
+			const kind = this.state.summaries[column.key] ?? 'none';
+			const result = summarize(kind, this.columnValues(column));
+			if (!result) {
+				// Empty but not blank: a footer of nothing at all is a bar nobody would
+				// think to click on.
+				cell.createDiv({ cls: 'rich-csv-summary-content is-empty', text: '—' });
+				setTooltip(cell, `Summarise ${column.name || 'this column'}`);
+				continue;
+			}
+
+			const content = cell.createDiv({ cls: 'rich-csv-summary-content' });
+			content.createSpan({ cls: 'rich-csv-summary-label', text: result.label });
+			content.createSpan({ cls: 'rich-csv-summary-value', text: result.value });
+			setTooltip(
+				cell,
+				isFiltering(this.state)
+					? `${SUMMARY_NAMES[kind]} of the ${this.model.visible.length} rows the filter leaves`
+					: `${SUMMARY_NAMES[kind]} of ${this.model.visible.length} rows`,
+			);
+		}
+	}
+
+	/** One column's visible cells, in display order, computed values included. */
+	private columnValues(column: Column): string[] {
+		return this.model.visible.map((row) => this.model.values.text(row, column));
+	}
+
+	private delegateFoot(): void {
+		this.host.component.registerDomEvent(this.footEl, 'click', (event: MouseEvent) => {
+			const column = this.columnFrom(asElement(event.target));
+			if (column) this.summaryMenu(event, column);
+		});
+	}
+
+	private summaryMenu(event: MouseEvent, column: Column): void {
+		const menu = new Menu();
+		const current = this.state.summaries[column.key] ?? 'none';
+
+		if (isFiltering(this.state)) {
+			menu.addItem((item) =>
+				item.setTitle(`Counting the ${this.model.visible.length} rows the filter leaves`).setDisabled(true),
+			);
+		}
+
+		for (const kind of SUMMARIES) {
+			// The numeric ones are offered on every column — a column of mostly
+			// numbers is still worth a sum — but they are kept together, after a
+			// separator, so the useful ones for a text column come first.
+			if (kind === NUMERIC_SUMMARIES[0]) menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle(SUMMARY_NAMES[kind])
+					.setChecked(kind === current)
+					.onClick(() => this.setSummary(column, kind)),
+			);
+		}
+
+		menu.showAtMouseEvent(event);
+	}
+
+	private setSummary(column: Column, kind: Summary): void {
+		if (kind === 'none') delete this.state.summaries[column.key];
+		else this.state.summaries[column.key] = kind;
+		this.host.onViewStateChange();
+		this.renderFoot();
+	}
+
 	private renderStatus(): void {
 		this.statusEl.empty();
 		const doc = this.doc;
@@ -934,14 +1048,17 @@ export class TableGrid {
 
 	private scrollIntoView(position: number): void {
 		const height = this.rowHeight;
+		// Both bars float over the rows, so the room a row has to be visible in is
+		// what is left between them.
 		const headHeight = this.headEl.offsetHeight;
+		const footHeight = this.footEl.offsetHeight;
 		const top = position * height;
 		const viewTop = this.scrollEl.scrollTop;
-		const viewBottom = viewTop + this.scrollEl.clientHeight - headHeight;
+		const viewBottom = viewTop + this.scrollEl.clientHeight - headHeight - footHeight;
 
 		if (top < viewTop) this.scrollEl.scrollTop = top;
 		else if (top + height > viewBottom) {
-			this.scrollEl.scrollTop = top + height + headHeight - this.scrollEl.clientHeight;
+			this.scrollEl.scrollTop = top + height + headHeight + footHeight - this.scrollEl.clientHeight;
 		} else if (position < this.windowStart || position >= this.windowEnd) {
 			this.renderBody();
 		}
@@ -1441,6 +1558,7 @@ export class TableGrid {
 		delete this.state.filters[column.key];
 		delete this.state.widths[column.key];
 		delete this.state.types[column.key];
+		delete this.state.summaries[column.key];
 		if (this.state.pinned > column.index) this.state.pinned = column.index;
 		this.host.onViewStateChange();
 		this.render();

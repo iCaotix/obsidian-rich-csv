@@ -4,6 +4,7 @@ import type { ColumnType, Comparator, ResolvedType } from '../csv/types.ts';
 import { comparator, inferColumnType } from '../csv/types.ts';
 import type { Formula, FormulaValue } from './formula.ts';
 import { FormulaError, evaluate, formatValue, parseFormula } from './formula.ts';
+import type { Summary } from './summary.ts';
 
 /**
  * Which rows are visible and in what order.
@@ -49,6 +50,8 @@ export interface ViewState {
 	 * they are allowed to exist — see docs/decisions.md.
 	 */
 	derived: DerivedColumn[];
+	/** Per-column summary shown in the footer, keyed by `columnKey`. */
+	summaries: Record<string, Summary>;
 }
 
 export interface DerivedColumn {
@@ -59,7 +62,7 @@ export interface DerivedColumn {
 }
 
 export function emptyViewState(): ViewState {
-	return { sort: [], filters: {}, search: '', pinned: 0, types: {}, widths: {}, derived: [] };
+	return { sort: [], filters: {}, search: '', pinned: 0, types: {}, widths: {}, derived: [], summaries: {} };
 }
 
 export interface Column {

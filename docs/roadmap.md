@@ -46,13 +46,6 @@ Straightforward, mostly UI, and the paste direction needs one decision: does a
 paste that is wider than the table add columns, or stop at the edge? Stopping is
 safer and will annoy people.
 
-### 1.3 A totals row
-
-A footer showing sum, mean, min, max and the count of non-empty cells for numeric
-columns, computed from the *filtered* rows. Read-only, never written, never a
-formula in the file. The single most common thing a table gets asked to do that
-this one cannot.
-
 ---
 
 ## 2. Needs a decision first

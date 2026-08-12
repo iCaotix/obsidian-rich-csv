@@ -1,5 +1,6 @@
 import type { ColumnType } from './csv/types.ts';
 import { COLUMN_TYPES } from './csv/types.ts';
+import { isSummary } from './table/summary.ts';
 import type { ViewState } from './table/viewModel.ts';
 import { emptyViewState } from './table/viewModel.ts';
 
@@ -112,6 +113,12 @@ export function parseViewState(raw: unknown): StoredViewState {
 		}
 	}
 
+	if (isRecord(raw.summaries)) {
+		for (const [key, value] of Object.entries(raw.summaries)) {
+			if (isSummary(value) && value !== 'none') state.summaries[key] = value;
+		}
+	}
+
 	if (Array.isArray(raw.derived)) {
 		for (const entry of raw.derived) {
 			if (!isRecord(entry)) continue;
@@ -142,6 +149,7 @@ export function toStored(state: ViewState): StoredViewState {
 		types: { ...state.types },
 		widths: { ...state.widths },
 		derived: state.derived.map((column) => ({ ...column })),
+		summaries: { ...state.summaries },
 	};
 }
 
@@ -156,6 +164,7 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 		types: { ...stored.types },
 		widths: { ...stored.widths },
 		derived: stored.derived.map((column) => ({ ...column })),
+		summaries: { ...stored.summaries },
 	};
 }
 
@@ -165,6 +174,7 @@ export function isDefaultState(state: StoredViewState): boolean {
 		state.sort.length === 0 &&
 		state.pinned === 0 &&
 		state.derived.length === 0 &&
+		Object.keys(state.summaries).length === 0 &&
 		Object.keys(state.filters).length === 0 &&
 		Object.keys(state.types).length === 0 &&
 		Object.keys(state.widths).length === 0

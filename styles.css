@@ -379,6 +379,81 @@
 	margin-left: var(--size-4-3);
 }
 
+/* -------------------------------------------------------------- summaries */
+
+/* Stuck to the bottom of the scroll container rather than to the end of the
+   rows: a total you have to scroll to is a total you have to go looking for.
+   The z-indexes mirror the header's, one layer above the body and one more for
+   the pinned cells, or a pinned column would scroll under its own summary. */
+.rich-csv-table tfoot th {
+	position: sticky;
+	bottom: 0;
+	z-index: 3;
+	background-color: var(--background-secondary);
+	border-top: 1px solid var(--background-modifier-border);
+	text-align: left;
+	font-weight: var(--font-normal);
+	cursor: pointer;
+	user-select: none;
+}
+
+.rich-csv-table tfoot .is-pinned {
+	z-index: 4;
+}
+
+.rich-csv-table tfoot.is-hidden {
+	display: none;
+}
+
+.rich-csv-table tfoot th:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.rich-csv-summary-content {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--size-2-2);
+	height: var(--rich-csv-cell-height);
+	padding: 0 var(--size-4-2);
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+}
+
+/* The label is the quiet half: which summary this is matters less than what it
+   says, and in a narrow column the number is what has to survive. */
+.rich-csv-summary-label {
+	color: var(--text-faint);
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.rich-csv-summary-value {
+	color: var(--text-normal);
+	font-variant-numeric: tabular-nums;
+	flex: 0 0 auto;
+}
+
+.rich-csv-summary-content.is-empty {
+	color: var(--text-faint);
+	justify-content: flex-end;
+}
+
+.rich-csv-table th.rich-csv-summary-corner {
+	height: var(--rich-csv-cell-height);
+	color: var(--text-faint);
+	text-align: center;
+	cursor: default;
+}
+
+.rich-csv-summary-corner .svg-icon {
+	width: 14px;
+	height: 14px;
+	vertical-align: middle;
+}
+
 /* ---------------------------------------------------------------- computed */
 
 /* The mark is on the header, not on every cell: a computed column is a fact

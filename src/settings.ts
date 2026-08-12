@@ -80,7 +80,7 @@ export class RichCsvSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Reset all remembered view state')
 			.setDesc(
-				'Forgets the sorting, filters, pinning, column widths, column types and derived columns of every file.',
+				'Forgets the sorting, filters, pinning, column widths, column types, derived columns and summaries of every file.',
 			)
 			.addButton((button) =>
 				button

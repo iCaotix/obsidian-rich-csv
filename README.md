@@ -93,6 +93,11 @@ Lite, CSV Editor and csvzall all want the same one. Disable the others first.
   columns, sorted and filtered like any other, and **never written to the CSV**. The formula
   lives with the sort and the filters in the plugin's own data, so the file keeps exactly the
   columns it had. Read-only, for the same reason: there is no cell there to type into.
+- **A summary row** along the bottom: sum, average, median, min, max, range, and the counts —
+  all, filled, empty, unique, and either as a percentage. One per column, chosen by clicking
+  the footer cell, and computed over the rows the **filter leaves**, so narrowing the table and
+  reading the total is one action. Nothing is written: a CSV whose last line is a totals row is
+  a CSV every other tool reads as one more row of data.
 - **Undo** inside the view, `Cmd`/`Ctrl+Z`, back to how the file was when you opened it.
 - **Frozen header and pinned columns.** The header row and the first *n* columns stay put
   while the rest scrolls sideways.
@@ -128,7 +133,7 @@ Settings → Community plugins → Rich CSV.
 | Setting | Meaning |
 | --- | --- |
 | Show row numbers | The narrow left column with the file's own row order in it. On by default — with a sort active it is the only way to see where a row really lives |
-| Remember sorting and filters | Sort, filters, pinned columns, column widths, type overrides and derived columns, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
+| Remember sorting and filters | Sort, filters, pinned columns, column widths, type overrides, derived columns and summaries, per file. On by default, kept in the plugin's `data.json`, never in your CSV |
 | Confirm before deleting | Ask before a row or a column goes. On by default; undo works either way |
 | Default column width | Pixels, for columns you have not resized. Drag a column's right edge to change one, double-click that edge to reset it |
 | Follow the file's quoting style | When a file quotes every field, quote new values too. On by default; off means quoting only where the format requires it |
@@ -160,8 +165,9 @@ npm run build   # typecheck + production bundle
 npm run lint
 ```
 
-The parser, the serialiser, the type inference, the sort and filter pass, the row and column
-operations and the markdown-table conversion have no Obsidian import between them. That is
+The parser, the serialiser, the type inference, the sort and filter pass, the formula
+evaluator, the summaries, the row and column operations and the markdown-table conversion have
+no Obsidian import between them. That is
 most of the plugin, and all of the part that can lose data, so it is all tested in plain
 Node. Edge cases in tests, appearance in the dev vault.
 
@@ -179,6 +185,5 @@ Known limits:
   with two header rows, or none, will look wrong in the first row.
 - **No copy and paste of a cell range.** The whole table copies as a Markdown table; a
   rectangle of cells does not yet. It is first on the [roadmap](docs/roadmap.md).
-- **No totals.** Sum and mean of a filtered column are the most obvious missing thing.
 - **No ` ```csv ` code block.** Tabular data living inside a note is the other half of this
   idea and is not in this release — see the [roadmap](docs/roadmap.md).

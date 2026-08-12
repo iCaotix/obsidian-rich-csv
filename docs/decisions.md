@@ -10,6 +10,30 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-12 — The summary row counts what the filter left
+
+A footer cell per column: sum, average, median, the counts, the percentages.
+Chosen by clicking it, kept in the view state with everything else, and computed
+over `model.visible` — the rows the filter leaves, in other words, not the rows
+the file has.
+
+That is the decision. The alternative is a total of the whole file, which is a
+number you can already get elsewhere and not the one you wanted when you typed
+something into a filter box. Filtering to this year and reading the sum should be
+one action, and the number should always describe the table in front of you. The
+status bar says how many rows are hidden, and the summary's own tooltip says
+which rows it counted.
+
+Two smaller ones. A numeric summary skips the cells that are not numbers rather
+than counting them as zero — a column of numbers with one `n/a` in it still has
+a sum, and an average that quietly included the `n/a` as nothing would be wrong.
+And a column with nothing numeric in it shows `—` rather than `0`: zero is a fact
+about the data, and there is no such fact there.
+
+Nothing is written, for the reason a totals row usually is a bad idea in a CSV:
+a file whose last line is `,,,42` is a file every other tool reads as one more
+row of data.
+
 ## 2026-08-12 — A derived column is view state, like the sort
 
 The roadmap said no formulas. What it was refusing is a formula *in the file*: a

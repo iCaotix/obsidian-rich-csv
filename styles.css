@@ -181,8 +181,18 @@
 	position: relative;
 }
 
+/*
+ * Hover and selection tints are painted as a layer, not as the background.
+ *
+ * --background-modifier-hover and --text-selection are translucent colours.
+ * Assigning one to `background-color` *replaces* the opaque background rather
+ * than sitting on top of it, and on a cell that is sticky — every header, every
+ * summary, every pinned cell — that means the rows travelling underneath show
+ * straight through it. A gradient of the tint over itself is the same colour,
+ * applied over a background that stays opaque.
+ */
 .rich-csv-header:hover {
-	background-color: var(--background-modifier-hover);
+	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
 }
 
 .rich-csv-header-label {
@@ -258,12 +268,16 @@
 
 /* --------------------------------------------------------------------- body */
 
+/* Layered rather than assigned — see the note above `.rich-csv-header:hover`.
+   A pinned cell is sticky, and a translucent background on one shows the cells
+   scrolling past behind it. Selection is stated after hover, so a selected row
+   under the pointer reads as selected. */
 .rich-csv-row:hover td {
-	background-color: var(--background-modifier-hover);
+	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
 }
 
 .rich-csv-row.is-selected td {
-	background-color: var(--text-selection);
+	background-image: linear-gradient(var(--text-selection), var(--text-selection));
 }
 
 .rich-csv-cell-content {
@@ -405,8 +419,11 @@
 	display: none;
 }
 
+/* Layered rather than assigned — see the note above `.rich-csv-header:hover`.
+   This is the one that was reported: a summary cell went see-through under the
+   pointer and the rows underneath read straight through the totals. */
 .rich-csv-table tfoot th:hover {
-	background-color: var(--background-modifier-hover);
+	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
 }
 
 .rich-csv-summary-content {

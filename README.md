@@ -9,8 +9,8 @@ maintained one that does everything except **sort and filter** — which is the 
 table is for. This is the third answer: the sorting, and the care with the bytes.
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│ Search…                             ▽  +  ▥  ƒ(x)  Σ    │
+┌────────────────────────────────────────────────────────┐
+│ Search…                             ▽  +  ▥  ƒ(x)  Σ   │
 ├────┬──────────────┬───────────┬───────────┬────────────┤
 │  # │ title      ▲ │ status    │ year      │ type       │  ← click to sort
 │    │ [filter    ] │ [filter  ]│ [filter  ]│ [filter   ]│  ← per column

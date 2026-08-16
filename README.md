@@ -8,20 +8,14 @@ Obsidian shows a `.csv` as raw text. The two plugins that fix that are a five-ye
 maintained one that does everything except **sort and filter** — which is the one thing a
 table is for. This is the third answer: the sorting, and the care with the bytes.
 
-```
-┌────────────────────────────────────────────────────────┐
-│ Search…                             ▽  +  ▥  ƒ(x)  Σ   │
-├────┬──────────────┬───────────┬───────────┬────────────┤
-│  # │ title      ▲ │ status    │ year      │ type       │  ← click to sort
-│    │ [filter    ] │ [filter  ]│ [filter  ]│ [filter   ]│  ← per column
-├────┼──────────────┼───────────┼───────────┼────────────┤
-│  1 │ …            │ 1 - Pen…  │ 1954      │ Film       │
-│  2 │ …            │ 3 - Done  │ 2011      │ Serie      │
-├────┼──────────────┼───────────┼───────────┼────────────┤
-│  Σ │              │ Unique  3 │ Min  1954 │            │  ← summaries
-└────┴──────────────┴───────────┴───────────┴────────────┘
-  142 rows · 6 columns · comma separated · sorted by title ↑
-```
+![A CSV open as a table: a search box and toolbar above, then a header row with a filter box
+under each column, three rows of data, and a summary row along the bottom reading Unique 3,
+Median 10 and Sum 1199. The footer says 3 rows, 4 columns, comma
+separated](docs/rich-csv.png)
+
+*A small file with everything switched on at once: per-column filters, the summary row, and a
+derived column — `valid calc`, marked with the ƒ(x) badge — that is computed for the view and
+never written to the CSV.*
 
 Requires Obsidian 1.8.0 or later. Desktop and mobile.
 

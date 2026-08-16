@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-rich-csv",
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"description": "View and edit CSV files as a sortable, filterable table. Sorting never touches the file, and edits are written back byte-for-byte.",
 	"main": "main.js",
 	"type": "module",

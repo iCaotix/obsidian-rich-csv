@@ -49,12 +49,10 @@ file it will not write.
 
 ## Install
 
-Not in the community catalogue. Two ways in the meantime.
-
 **From a release.** Download `main.js`, `manifest.json` and `styles.css` from the
-[latest release](https://github.com/<owner>/obsidian-rich-csv/releases/latest) and put all
+[latest release](https://github.com/iCaotix/obsidian-rich-csv/releases/latest) and put all
 three in `<vault>/.obsidian/plugins/rich-csv/`. Or point
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) at `<owner>/obsidian-rich-csv` and let
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) at `iCaotix/obsidian-rich-csv` and let
 it handle updates.
 
 **From source.**
@@ -183,11 +181,17 @@ Node. Edge cases in tests, appearance in the dev vault.
 
 ## Status
 
-0.1.0 — working, not yet used in anger, not in the community catalogue.
+1.0.0 — the format work is finished and covered by tests; the polish is where a young plugin's
+polish usually is. What the round-trip check guarantees, it has guaranteed since 0.1.0.
 
 The view **writes to your vault** — that is what it is for — so the round-trip check above is
 not a nicety, it is the safety rail. Back up, or keep the vault in git, the same as you would
 with any editor.
+
+What it writes, and nothing else: the `.csv` you are editing, a
+`<name>.csv.formulas.json` beside it when you add a filter or a derived column, and the
+plugin's own `data.json` for the per-file layout. It makes no network requests, collects no
+telemetry, needs no account, and reads nothing outside the vault you opened it in.
 
 Known limits:
 
@@ -197,3 +201,7 @@ Known limits:
   rectangle of cells does not yet. It is first on the [roadmap](docs/roadmap.md).
 - **No ` ```csv ` code block.** Tabular data living inside a note is the other half of this
   idea and is not in this release — see the [roadmap](docs/roadmap.md).
+
+## License
+
+[0BSD](LICENSE) — use it, change it, ship it, no attribution asked for.

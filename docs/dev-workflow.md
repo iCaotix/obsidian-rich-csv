@@ -149,12 +149,10 @@ maintenance burden that would drift from the real API. The rule of thumb stays:
 
 `origin` is a self-hosted Gitea instance, and that is the source of truth. A push
 mirror copies `main` and the tags to
-`https://github.com/<owner>/obsidian-rich-csv`, which exists for the two things
-that only exist on GitHub: releases BRAT can install from, and the community
-catalogue, whose submission is a PR against a GitHub repo.
-
-> Replace `<owner>` here and in the [README](../README.md) once the mirror
-> exists — `grep -rn '<owner>' .` finds every place.
+`https://github.com/iCaotix/obsidian-rich-csv`, which exists for the two things
+that only exist on GitHub: releases BRAT and Obsidian can install from, and the
+community directory, which verifies ownership through a GitHub account and reads
+`manifest.json` from the default branch of a GitHub repo.
 
 **Nothing is merged on GitHub.** A push mirror overwrites, so a commit made or a
 PR merged there is gone on the next sync. Issues and discussions are fine.
@@ -170,8 +168,17 @@ The mirror must be set to push tags, or the release workflow never fires.
    `.github/workflows/release.yml` builds it there: `npm ci`, lint, tests,
    bundle, then a **draft** release with `main.js`, `manifest.json` and
    `styles.css` attached.
-3. Check the draft, then publish. The tag name is the bare version, `1.0.0` and
-   not `v1.0.0`, because that is what Obsidian's installer expects.
+3. Check the draft, then publish, as a normal release and not a prerelease. The
+   tag name is the bare version, `1.0.0` and not `v1.0.0`, because that is what
+   Obsidian's installer expects.
+
+> **Step 1 is not optional, and skipping it is silent.** Tagging by hand leaves
+> `manifest.json` on whatever version it last said. That is how 0.1.0 through
+> 0.6.0 came to be six tags over one manifest, and five GitHub releases nobody
+> could install: Obsidian reads `version` from the manifest and then downloads
+> from the release tagged with *that*, so a release whose tag and manifest
+> disagree is a release the installer never looks at. `git describe --tags` and
+> the `version` in `manifest.json` must read the same thing before you push.
 
 Into a vault of your own, at any point:
 
@@ -185,14 +192,49 @@ builds you deliberately made. The script refuses a path with no `.obsidian`
 folder, refuses to write through a symlink, and refuses to run before
 `npm run build`.
 
-## Community catalogue
+## Community directory
 
-Not submitted. When it is, it is a PR against
-[`obsidianmd/obsidian-releases`](https://github.com/obsidianmd/obsidian-releases)
-adding an entry to `community-plugins.json`, and the repo it points at must be
-the GitHub mirror. The checks worth passing first are the ones
-`eslint-plugin-obsidianmd` already runs in `npm run lint`.
+Submission is no longer a PR against `obsidianmd/obsidian-releases`. It happens
+in the developer dashboard at [community.obsidian.md](https://community.obsidian.md),
+and every version is scanned automatically after that — not just the first one.
+
+What the directory reads:
+
+- **`manifest.json` at the HEAD of the GitHub mirror's default branch.** That is
+  where the entry's metadata comes from, so it has to be committed and pushed,
+  not only attached to a release.
+- **The GitHub release whose tag equals `manifest.version`.** That is where a
+  user's install actually downloads `main.js`, `manifest.json` and `styles.css`
+  from. See the warning under [Releasing](#releasing) about keeping the two in
+  step.
+- **`README.md`**, an excerpt of which is shown on the public listing page.
+  Relative links and images (`docs/rich-csv.png`) are rewritten to resolve
+  against the repo, so they may stay relative.
+
+The steps, once per plugin:
+
+1. Sign in at [community.obsidian.md](https://community.obsidian.md) with an
+   Obsidian account, and connect the GitHub account that owns the mirror — that
+   is how ownership is verified.
+2. **Plugins → New plugin**, give it the mirror's URL, agree to the developer
+   policies.
+3. The automated review answers within minutes; fixes are shipped as a new
+   release with an incremented version, not by re-submitting.
+
+The checks worth passing before submitting are the ones
+`eslint-plugin-obsidianmd` already runs in `npm run lint` — it is the same rule
+set the automated review applies, so a clean `npm run lint` is the local dry
+run.
 
 The warnings it prints are known and deliberate: `setWarning`, `display()` and
 the declarative settings API it asks for all arrived in 1.13, and
-`manifest.json` says 1.8.0. They go away when the minimum version does.
+`manifest.json` says 1.8.0. They go away when the minimum version does. They are
+warnings and not errors, which is the line the review draws too.
+
+Two rules that are easy to trip over later:
+
+- `minAppVersion` must be a version that really is the minimum. Ours is `1.8.0`,
+  which is what keeps the deprecation warnings above deliberate rather than
+  lazy.
+- `fundingUrl` belongs in the manifest **only** if donations are actually
+  accepted. Absent is correct here.

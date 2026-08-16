@@ -5,5 +5,6 @@
 	"minAppVersion": "1.8.0",
 	"description": "View and edit CSV files as a sortable, filterable table. Sorting never touches the file, and edits are written back byte-for-byte.",
 	"author": "Marcel Schwarz",
+	"authorUrl": "https://github.com/iCaotix",
 	"isDesktopOnly": false
 }

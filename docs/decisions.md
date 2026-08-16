@@ -10,6 +10,45 @@ changing a setting. Options are not decisions — those are in the
 
 ---
 
+## 2026-08-16 — 1.0.0, and the six tags that were never a version
+
+The plugin goes to the community directory as 1.0.0, skipping 0.7.0 through
+0.9.0 entirely. Not a claim that everything is finished — a claim about the part
+that matters. A CSV editor is trusted or it is useless, the round-trip check is
+what earns that, and it has held since 0.1.0 with the test suite to say so.
+Shipping a data-editing tool as 0.x invites the reading that the data handling
+is provisional, which is the one thing about it that is not.
+
+It also draws a line under a real mistake. Tags 0.1.0 through 0.6.0 were made by
+hand without `npm version`, so `manifest.json` said `0.1.0` at every one of them
+and `versions.json` never learned about the other five. Obsidian reads the
+version from the manifest and downloads from the release tagged with *that*, so
+all five published releases were unreachable by the installer — six tags over
+one version, and nothing anyone could install. Starting at 1.0.0 leaves those
+below the line rather than threading a 0.7.0 through them. The release checklist
+in [dev-workflow.md](dev-workflow.md) now says why step one is not optional.
+
+Two smaller choices worth writing down, both easier to make once than to revisit
+under review:
+
+**No `fundingUrl` in the manifest.** The field is only allowed to point at a
+service that actually takes money, and there is none. An empty or decorative
+funding link is a submission failure, not a nicety.
+
+**`minAppVersion` stays at `1.8.0`.** It is what makes the deprecation warnings
+from `eslint-plugin-obsidianmd` deliberate rather than lazy: `setWarning`,
+`display()` and the declarative settings API all arrived in 1.13, and adopting
+them means dropping every user between the two. They are warnings, not errors,
+which is the same line the directory's automated review draws.
+
+That review now runs against **every** version rather than only the first, and
+submission is a form at community.obsidian.md rather than a PR against
+`obsidianmd/obsidian-releases`. Which makes `npm run lint` a release gate rather
+than a courtesy — it is the same rule set — so a red lint on `main` is a
+delisted plugin waiting to happen.
+
+---
+
 ## 2026-08-12 — The column filters move beside the file, with the formulas
 
 `books.csv.formulas.json` now holds the filters as well as the derived columns

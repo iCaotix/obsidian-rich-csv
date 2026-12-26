@@ -27,6 +27,7 @@ makes it the case the advice is about. Use a second vault:
 │   ├── state.ts            what data.json remembers per file, and its parsing
 │   ├── companion.ts        the .formulas.json beside a CSV — no Obsidian import
 │   ├── history.ts          undo, as snapshots
+│   ├── bom.ts              the byte order mark Obsidian hides — no Obsidian import
 │   ├── modals.ts           confirm, prompt, cell edit, formula editor
 │   ├── commands.ts         Markdown table → CSV file
 │   ├── markdownTable.ts    pipe tables in and out — no Obsidian import
@@ -113,12 +114,14 @@ virtualised.
 
 The single most useful check after any change to `csv/`: open a file, change
 nothing, wait for the 2-second autosave, and confirm `git status` in the vault is
-clean.
+clean. After a change to `view.ts` or `bom.ts`, also edit a cell in
+`Excel export.csv` and check that the file still starts with `ef bb bf`
+(`xxd -l 3`): the unit tests only have a stand-in for Obsidian's half of that.
 
 ## Testing without Obsidian
 
 Everything in `src/csv/`, `src/table/` except `grid.ts`, `src/markdownTable.ts`,
-`src/history.ts`, `src/state.ts` and `src/companion.ts` imports nothing from
+`src/history.ts`, `src/state.ts`, `src/bom.ts` and `src/companion.ts` imports nothing from
 `obsidian`, so it all runs under `node --test`. That is the parser, the writer,
 the type inference, the sort, the filter, the formula evaluator, the summaries,
 every row and column operation, undo, and both stores of remembered state — in

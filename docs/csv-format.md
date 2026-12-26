@@ -27,7 +27,7 @@ editor and a data-loss warning.
 | **The delimiter** | Detected once, never changed. A semicolon file stays a semicolon file |
 | **Line endings, per row** | Stored on the row, not the file, so a file with mixed `\n` and `\r\n` keeps its mixture. Old-Mac lone `\r` too |
 | **The trailing newline** | Present or absent, and it stays that way. Adding one is a diff |
-| **A byte order mark** | Recorded and re-emitted |
+| **A byte order mark** | Obsidian drops it before the plugin sees the text, so the view looks for it in the file's bytes and puts it back in front of whatever it writes |
 | **Ragged rows** | A row with four fields under a six-column header stays a row with four fields |
 | **Junk after a closing quote** | `"a" ,b` — the space is not part of the value, and it is not thrown away either |
 

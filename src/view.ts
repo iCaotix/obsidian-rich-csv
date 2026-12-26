@@ -1,6 +1,7 @@
-import type { WorkspaceLeaf } from 'obsidian';
+import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { Notice, Scope, TextFileView, setIcon, setTooltip } from 'obsidian';
 
+import { BomKeeper, startsWithBom, stripBom } from './bom.ts';
 import type { Companion } from './companion.ts';
 import { companionOf } from './companion.ts';
 import type { CsvDocument } from './csv/document.ts';
@@ -54,6 +55,8 @@ export class RichCsvView extends TextFileView implements GridHost {
 	 */
 	private companion: { path: string; value: Companion } | null = null;
 	private history = new History('');
+	/** Obsidian hides a byte order mark from us. This is what puts it back. */
+	private readonly bom = new BomKeeper();
 
 	/** True when the file could not be round-tripped: shown, never written. */
 	private unsafe = false;
@@ -84,16 +87,56 @@ export class RichCsvView extends TextFileView implements GridHost {
 		return this.file?.basename ?? 'CSV';
 	}
 
-	/**
-	 * What gets written. In source mode that is the textarea, verbatim; otherwise
-	 * the document, which for an untouched file is the bytes it was read from.
-	 */
+	override async onLoadFile(file: TFile): Promise<void> {
+		// Whatever the last file had says nothing about this one.
+		this.bom.found(false);
+		await this.lookForBom(file);
+		await super.onLoadFile(file);
+	}
+
+	/** What gets written: the text, and the mark the file had in front of it. */
 	override getViewData(): string {
-		if (this.source && this.sourceEl) return this.sourceEl.value;
-		return this.doc ? serializeCsv(this.doc) : this.data;
+		return this.bom.dress(this.text());
+	}
+
+	override async save(clear?: boolean): Promise<void> {
+		// Nothing has been loaded yet, or the load failed: there is no text to weigh.
+		if (this.doc) this.bom.saving(this.text());
+		await super.save(clear);
 	}
 
 	override setViewData(data: string, clear: boolean): void {
+		const text = stripBom(data);
+		this.bom.loaded(text, clear);
+		this.show(text, clear);
+	}
+
+	/**
+	 * The file as text. In source mode that is the textarea, verbatim; otherwise
+	 * the document, which for an untouched file is what it was read from.
+	 */
+	private text(): string {
+		if (this.source && this.sourceEl) return this.sourceEl.value;
+		return this.doc ? serializeCsv(this.doc) : stripBom(this.data);
+	}
+
+	private async lookForBom(file: TFile): Promise<void> {
+		try {
+			const present = startsWithBom(await this.app.vault.readBinary(file));
+			if (file === this.file) this.bom.found(present);
+		} catch (error) {
+			// Whatever is wrong with the file, the read that follows will say so.
+			console.warn('[rich-csv] could not look for a byte order mark in', file.path, error);
+		}
+	}
+
+	/** Every change ends here, so that nothing asks for a save without saying why. */
+	private changed(): void {
+		this.bom.changed();
+		this.requestSave();
+	}
+
+	private show(data: string, clear: boolean): void {
 		// Our own save comes back around as a change to the file. Rebuilding then
 		// would throw away the selection, the scroll position and the undo stack
 		// on every autosave, so an identical document is left alone.
@@ -176,7 +219,7 @@ export class RichCsvView extends TextFileView implements GridHost {
 	refresh(): void {
 		if (this.doc) {
 			this.doc.quoteStyle = this.host.settings.preserveQuoteStyle
-				? parseCsv(this.getViewData()).quoteStyle
+				? parseCsv(this.text()).quoteStyle
 				: 'minimal';
 		}
 		this.grid?.setDocument(this.doc, this.state);
@@ -203,6 +246,14 @@ export class RichCsvView extends TextFileView implements GridHost {
 
 		this.addActions();
 		this.registerShortcuts();
+
+		// Another program can add or drop the mark without changing a word, which is
+		// a change Obsidian does not pass on because it cannot see it.
+		this.registerEvent(
+			this.app.vault.on('modify', (file) => {
+				if (this.file && file === this.file) void this.lookForBom(this.file);
+			}),
+		);
 	}
 
 	/** Obsidian's own hook for "this pane is a different size now". */
@@ -232,8 +283,8 @@ export class RichCsvView extends TextFileView implements GridHost {
 
 	onDocumentChange(): void {
 		if (this.unsafe) return;
-		this.history.push(this.getViewData());
-		this.requestSave();
+		this.history.push(this.text());
+		this.changed();
 	}
 
 	onViewStateChange(): void {
@@ -287,7 +338,7 @@ export class RichCsvView extends TextFileView implements GridHost {
 		this.doc = this.read(text);
 		this.grid?.setDocument(this.doc, this.state);
 		this.grid?.focus();
-		this.requestSave();
+		this.changed();
 	}
 
 	/**
@@ -300,7 +351,7 @@ export class RichCsvView extends TextFileView implements GridHost {
 
 		if (this.source) {
 			// Whatever the table has done so far is what the textarea starts from.
-			const text = this.doc ? serializeCsv(this.doc) : this.data;
+			const text = this.text();
 			this.sourceRoot.empty();
 			const area = this.sourceRoot.createEl('textarea', {
 				cls: 'rich-csv-source-area',
@@ -308,15 +359,15 @@ export class RichCsvView extends TextFileView implements GridHost {
 			});
 			area.value = text;
 			this.sourceEl = area;
-			this.registerDomEvent(area, 'input', () => this.requestSave());
+			this.registerDomEvent(area, 'input', () => this.changed());
 			area.focus();
 		} else {
 			// Coming back the other way, the text is the source of truth.
-			const text = this.sourceEl?.value ?? this.data;
+			const text = this.sourceEl?.value ?? stripBom(this.data);
 			this.sourceEl = null;
 			this.sourceRoot.empty();
-			this.setViewData(text, false);
-			this.requestSave();
+			this.show(text, false);
+			this.changed();
 		}
 
 		this.tableRoot.toggleClass('is-hidden', this.source);

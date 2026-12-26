@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import type { App, ButtonComponent } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
 import { FUNCTIONS, formulaError } from './table/formula.ts';
@@ -30,11 +30,22 @@ class ConfirmModal extends Modal {
 	private readonly options: ConfirmOptions;
 	private readonly resolve: (value: boolean) => void;
 	private answered = false;
+	private confirmButton: ButtonComponent | null = null;
 
 	constructor(app: App, options: ConfirmOptions, resolve: (value: boolean) => void) {
 		super(app);
 		this.options = options;
 		this.resolve = resolve;
+	}
+
+	/**
+	 * Enter confirms, which is what a keyboard-driven table wants. The focus is set
+	 * here and not in `onOpen`, because Obsidian focuses the first control after
+	 * `onOpen` has run, and the first control is Cancel.
+	 */
+	override open(): void {
+		super.open();
+		this.confirmButton?.buttonEl.focus();
 	}
 
 	override onOpen(): void {
@@ -56,8 +67,7 @@ class ConfirmModal extends Modal {
 				// and this plugin runs on 1.8.
 				if (this.options.destructive) button.setWarning();
 				else button.setCta();
-				// Enter confirms, which is what a keyboard-driven table wants.
-				button.buttonEl.focus();
+				this.confirmButton = button;
 			});
 	}
 

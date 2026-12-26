@@ -107,10 +107,9 @@ node scripts/seed-dev-vault.mjs ~/Git/obsidian-dev-vault 20000   # the load case
 Eleven files in `CSV/`, chosen for what is hard rather than what is common: a
 file that quotes everything, a German Excel export with a BOM and CRLF and
 semicolons, tabs, ragged rows, a column that is almost but not quite numeric, an
-unterminated quote (which should open **read-only with a banner** — if it opens
-editable, the round-trip check has regressed), an empty file, a header-only file,
-a file with no trailing newline, and one big enough to prove the body is
-virtualised.
+unterminated quote (which should open **editable, with a banner** naming the row
+and the field), an empty file, a header-only file, a file with no trailing
+newline, and one big enough to prove the body is virtualised.
 
 The single most useful check after any change to `csv/`: open a file, change
 nothing, wait for the 2-second autosave, and confirm `git status` in the vault is

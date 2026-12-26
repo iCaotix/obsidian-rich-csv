@@ -65,9 +65,12 @@ The round-trip check is the backstop for all of these, so the failure mode is
   This is what the fuzz test hunts for.
 - A file that is not valid UTF-8 — Obsidian has already decoded it by the time
   the plugin sees it.
-- An unterminated quote. It is *parsed* (everything after it becomes one cell,
-  with a warning naming the row and field), but such a file usually fails the
-  round-trip and opens read-only. The source view is one click away.
+
+An unterminated quote is **not** one of these. Everything after it becomes one
+cell, and a banner names the row and the field, but the file does round-trip: it
+opens editable, and changing another cell leaves the broken one exactly as it
+was. Changing the broken cell itself replaces everything it swallowed, so repair
+the quote in the source view first, which is one click away.
 
 ---
 

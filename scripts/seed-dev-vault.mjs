@@ -78,7 +78,7 @@ files['Numbers.csv'] = ['item,count,ratio', 'nine,9,0.5', 'ten,10,1.25', 'one hu
 	'\n',
 );
 
-// Opens read-only: the round-trip check cannot vouch for it.
+// Opens editable, with a banner that names the row and the field.
 files['Broken quote.csv'] = ['name,note', 'Alpha,"never closed', 'Beta,fine', ''].join('\n');
 
 files['Empty.csv'] = '';

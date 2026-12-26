@@ -36,16 +36,25 @@ service that actually takes money, and there is none. An empty or decorative
 funding link is a submission failure, not a nicety.
 
 **`minAppVersion` stays at `1.8.0`.** It is what makes the deprecation warnings
-from `eslint-plugin-obsidianmd` deliberate rather than lazy: `setWarning`,
-`display()` and the declarative settings API all arrived in 1.13, and adopting
-them means dropping every user between the two. They are warnings, not errors,
-which is the same line the directory's automated review draws.
+from `eslint-plugin-obsidianmd` deliberate rather than lazy. The replacement for
+`setWarning` arrived in 1.13, and `instanceof` only works across windows since
+1.16, so moving off `setWarning` and `instanceOf` means dropping or breaking
+every user before that. They are warnings, not errors, which is the same line
+the directory's automated review draws.
 
 That review now runs against **every** version rather than only the first, and
 submission is a form at community.obsidian.md rather than a PR against
 `obsidianmd/obsidian-releases`. Which makes `npm run lint` a release gate rather
 than a courtesy — it is the same rule set — so a red lint on `main` is a
 delisted plugin waiting to happen.
+
+**The settings are described once and rendered twice.** The declarative settings
+API is the one part of 1.13 that needs no higher floor: 1.13 and later calls
+`getSettingDefinitions()`, which is what puts the settings in the settings
+search, and older versions never call it and fall back to `display()`. Both read
+the same rows, so they cannot drift apart. `setControlValue` has to be
+overridden with it, because the inherited one saves the settings as the whole of
+`data.json` and would take the view state of every file with it.
 
 ---
 

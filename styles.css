@@ -552,10 +552,6 @@
 	width: 100%;
 }
 
-.rich-csv-settings-note {
-	margin-top: var(--size-4-4);
-}
-
 .rich-csv-formula-control {
 	flex: 1 1 auto;
 	min-width: 0;

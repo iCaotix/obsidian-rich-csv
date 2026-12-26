@@ -226,8 +226,8 @@ The checks worth passing before submitting are the ones
 set the automated review applies, so a clean `npm run lint` is the local dry
 run.
 
-The warnings it prints are known and deliberate: `setWarning`, `display()` and
-the declarative settings API it asks for all arrived in 1.13, and
+The five warnings it prints are known and deliberate: `setWarning` (twice) and
+`instanceOf` (three times) have replacements that need 1.13 and 1.16, and
 `manifest.json` says 1.8.0. They go away when the minimum version does. They are
 warnings and not errors, which is the line the review draws too.
 
